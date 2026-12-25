@@ -40,7 +40,7 @@ Login com e-mail e senha; a sessão fica salva, então depois da primeira vez o 
 **Montar minha rotina** (`telas/Rotina.tsx`): cinco passos que deixam treino, dieta, pesagem e alarmes prontos para cada pessoa. O treino sai de dias, local e nível (`montarPrograma` em `treino.ts`); a dieta, de 27 pratos comuns com as gramas calculadas pela TBCA para fechar a meta da pessoa, respeitando restrições e o que ela não come (`cardapio.ts`). Tudo pode ser editado depois.
 
 **Treino**:
-- Fichas com exercícios (76 no catálogo, mais os da família), séries, faixa de repetições e descanso. Treino em andamento com a carga da última vez ao lado, cronômetro de descanso, troca de exercício e recordes no fim.
+- Fichas com exercícios (75 no catálogo, mais os da família), séries, faixa de repetições e descanso. Treino em andamento com a carga da última vez ao lado, cronômetro de descanso, troca de exercício e recordes no fim.
 - Progressão dupla: fechou todas as séries no topo da faixa, sobe a carga pelo menor aumento do equipamento; duas séries bem abaixo do mínimo, baixa 10%. 1RM estimada por Epley, só até 12 repetições.
 - Evolução: carga por exercício, séries por grupo muscular na semana e histórico.
 

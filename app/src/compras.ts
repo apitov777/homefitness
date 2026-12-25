@@ -30,8 +30,12 @@ export function letraOpcao(ordem: number): string {
 
 export interface Medida { nome: string; g: number }
 
+/** Na TBCA a "unidade média" destes é um prato servido: não ajuda no mercado. */
+const SEM_UNIDADE = /^(macarrão|lasanha|nhoque|arroz)\b/i
+
 /** "≈ 7 unidades", quando o alimento tem a medida caseira de uma unidade; arredonda para cima. */
-export function emUnidades(gramas: number, medidas: Medida[] | null | undefined): string | null {
+export function emUnidades(gramas: number, medidas: Medida[] | null | undefined, nome = ''): string | null {
+  if (SEM_UNIDADE.test(nome)) return null
   const m = (medidas ?? []).find((x) => /^unidade/i.test(x.nome) && Number(x.g) > 0)
   if (!m) return null
   const n = Math.ceil(gramas / Number(m.g) - 0.05)

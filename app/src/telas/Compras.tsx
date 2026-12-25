@@ -142,7 +142,7 @@ export default function Compras({ ctx, versao }: { ctx: Contexto; versao: number
       ...c.categorias.flatMap(([cat, ls]) => {
         const resto = ls.filter((l) => !marcadas.has(l.id))
         if (!resto.length) return []
-        return ['', cat, ...resto.map((l) => `- ${l.nome}: ${formatarPeso(l.gramas)}${emUnidades(l.gramas, medidas.get(l.id)) ? ` (${emUnidades(l.gramas, medidas.get(l.id))})` : ''}`)]
+        return ['', cat, ...resto.map((l) => `- ${l.nome}: ${formatarPeso(l.gramas)}${emUnidades(l.gramas, medidas.get(l.id), l.nome) ? ` (${emUnidades(l.gramas, medidas.get(l.id), l.nome)})` : ''}`)]
       }),
     ].join('\n')
     const r = await compartilhar('Compra da semana', texto)
@@ -153,7 +153,7 @@ export default function Compras({ ctx, versao }: { ctx: Contexto; versao: number
   const qualSemana = semana === proxima ? 'Próxima semana' : semana === inicioSemana(hoje) ? 'Esta semana' : null
 
   function linha(l: LinhaCompra) {
-    const unidades = emUnidades(l.gramas, medidas.get(l.id))
+    const unidades = emUnidades(l.gramas, medidas.get(l.id), l.nome)
     const partes = Object.entries(l.porPessoa)
     return (
       <li key={l.id} className={marcadas.has(l.id) ? 'item-compra pego' : 'item-compra'}>

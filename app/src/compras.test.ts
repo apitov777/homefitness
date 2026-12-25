@@ -33,6 +33,8 @@ describe('compra da semana', () => {
     expect(emUnidades(50, [{ nome: 'unidade', g: 50 }])).toBe('≈ 1 unidade')
     expect(emUnidades(700, [{ nome: 'colher de sopa', g: 25 }])).toBeNull()
     expect(emUnidades(700, [])).toBeNull()
+    expect(emUnidades(700, [{ nome: 'Unidade média', g: 100 }], 'Macarrão integral cozido')).toBeNull()
+    expect(emUnidades(700, [{ nome: 'Unidade média', g: 25 }], 'Pão integral')).toBe('≈ 28 unidades')
   })
   it('letras e peso pronto', () => {
     expect([0, 1, 2].map(letraOpcao)).toEqual(['A', 'B', 'C'])
