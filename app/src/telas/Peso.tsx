@@ -6,6 +6,7 @@ import {
   avaliarRitmo, CAMPOS_CORPO, carregarMedidas, carregarResumo, metaComKcal, metaRefeita, ritmo, salvarMedida, semanasAteMeta, tendencia, tirarCampos,
   type CampoMedida, type Medida, type NovaMeta, type Resumo,
 } from '../peso'
+import { comCopia } from '../local'
 import { inicioSemana, rotuloDia, rotuloSemana } from '../semana'
 import { useHoje } from '../uso'
 import { EscolherPessoa, Segmentos, Vazio } from './Comuns'
@@ -30,7 +31,7 @@ export default function Peso({ ctx, parteInicial = 'peso', versao }: { ctx: Cont
   useEffect(() => {
     if (!sel) return
     let vivo = true
-    Promise.all([carregarMedidas(sel), carregarMetasVigentes([sel])])
+    comCopia('peso.' + sel, () => Promise.all([carregarMedidas(sel), carregarMetasVigentes([sel])]))
       .then(([ms, mt]) => {
         if (!vivo) return
         setMedidas(ms)

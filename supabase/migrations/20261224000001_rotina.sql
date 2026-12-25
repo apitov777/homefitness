@@ -166,6 +166,11 @@ begin
   if v_treino is not null and not exists (select 1 from public.treino_plano where id = v_treino and pessoa_id = p_pessoa) then
     v_treino := null;
   end if;
+  -- Com sinal fraco, o aviso de "começou" pode chegar depois do treino pronto: não pode apagar as séries.
+  if p_sessao ->> 'status' = 'andamento'
+     and exists (select 1 from public.treino_sessao where id = p_id and pessoa_id = p_pessoa and status <> 'andamento') then
+    return p_id;
+  end if;
   insert into public.treino_sessao (id, pessoa_id, treino_plano_id, data, status, nome, inicio, fim, minutos, met, kcal_informada, esforco, observacao, criado_por)
     values (p_id, p_pessoa, v_treino, v_data, p_sessao ->> 'status', p_sessao ->> 'nome', (p_sessao ->> 'inicio')::timestamptz,
             (p_sessao ->> 'fim')::timestamptz, (p_sessao ->> 'minutos')::int, (p_sessao ->> 'met')::numeric,

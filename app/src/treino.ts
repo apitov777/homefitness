@@ -1,7 +1,7 @@
 // Treino com ficha: exercícios, sessão do dia com carga e repetições, progressão e programa montado pelo app.
 import { supabase } from './supabase'
 import { hojeISO } from './dados'
-import { comCopia, gravarLocal, lerLocal, semInternet } from './local'
+import { comCopia, comPrazo, gravarLocal, lerLocal, semInternet } from './local'
 import type { Treino } from './semana'
 
 // ---------------------------------------------------------------------------
@@ -199,8 +199,10 @@ export async function carregarSeriesDaSessao(sessaoId: string): Promise<(SerieGr
 }
 
 export async function apagarSessao(id: string): Promise<void> {
+  const soNoCelular = lerFila().some((x) => x.p_id === id)
+  tirarDaFila(id)
   const { error } = await supabase.from('treino_sessao').delete().eq('id', id)
-  if (error) throw error
+  if (error && !(soNoCelular && semInternet(error))) throw error
 }
 
 export interface UltimaVez { data: string; series: SerieFeita[] }
@@ -209,7 +211,8 @@ export interface UltimaVez { data: string; series: SerieFeita[] }
 export async function carregarUltimas(pessoaId: string, exercicioIds: string[]): Promise<Record<string, UltimaVez>> {
   if (!exercicioIds.length) return {}
   const chave = 'hf.copia.ultimas.' + pessoaId
-  try {
+  const copia = () => lerLocal<Record<string, UltimaVez>>(chave) ?? {}
+  const buscar = async () => {
     const { data, error } = await supabase.rpc('ultimas_series', { p_pessoa: pessoaId, p_exercicios: [...new Set(exercicioIds)] })
     if (error) throw error
     const r: Record<string, UltimaVez> = {}
@@ -217,12 +220,11 @@ export async function carregarUltimas(pessoaId: string, exercicioIds: string[]):
       r[l.exercicio_id] ??= { data: l.data, series: [] }
       r[l.exercicio_id].series.push({ carga_kg: l.carga_kg == null ? null : Number(l.carga_kg), reps: l.reps, segundos: l.segundos })
     }
-    gravarLocal(chave, { ...lerLocal<Record<string, UltimaVez>>(chave), ...r })
+    gravarLocal(chave, { ...copia(), ...r })
     return r
-  } catch (e) {
-    if (!semInternet(e)) throw e
-    return lerLocal<Record<string, UltimaVez>>(chave) ?? {}
   }
+  // O treino não pode esperar o sinal da academia: passou de 2 s, começa com o que o celular já sabe.
+  return comPrazo(buscar().catch((e) => { if (semInternet(e)) return copia(); throw e }), 2000, copia)
 }
 
 export interface PontoEvolucao { data: string; carga_max: number | null; um_rm: number | null; volume_kg: number | null; melhor_reps: number | null; melhor_segundos: number | null }
@@ -281,7 +283,9 @@ const CHAVE_FILA = 'hf.treino.fila'
 
 export const lerSessaoAtiva = () => lerLocal<SessaoLocal>(CHAVE_ATIVA)
 export const guardarSessaoAtiva = (s: SessaoLocal | null) => gravarLocal(CHAVE_ATIVA, s)
-export const sessoesNaFila = () => (lerLocal<Pendente[]>(CHAVE_FILA) ?? []).length
+const lerFila = () => lerLocal<Pendente[]>(CHAVE_FILA) ?? []
+const tirarDaFila = (id: string) => gravarLocal(CHAVE_FILA, lerFila().filter((x) => x.p_id !== id))
+export const sessoesNaFila = () => lerFila().length
 
 const texto = (n: number | null | undefined) => (n ? String(n).replace('.', ',') : '')
 
@@ -352,6 +356,14 @@ export function recordes(s: SessaoLocal, historico: Record<string, PontoEvolucao
   return lista
 }
 
+/** Junta os treinos que ainda estão só no celular, para não parecer que não foram feitos. */
+export function comPendentes(sessoes: Sessao[], pessoaId: string, de: string, ate: string): Sessao[] {
+  const daFila = lerFila().filter((x) => x.p_pessoa === pessoaId).map((x) => ({ observacao: null, ...x.p_sessao, id: x.p_id, pessoa_id: x.p_pessoa }) as unknown as Sessao)
+    .filter((s) => s.data >= de && s.data <= ate)
+  const ids = new Set(daFila.map((s) => s.id))
+  return daFila.length ? [...daFila, ...sessoes.filter((s) => !ids.has(s.id))] : sessoes
+}
+
 async function enviar(p: Pendente): Promise<void> {
   const { error } = await supabase.rpc('salvar_sessao', p)
   if (error) throw error
@@ -379,13 +391,17 @@ export async function terminarSessao(s: SessaoLocal, fim: FimDeSessao): Promise<
       observacao: fim.observacao,
     },
   }
+  // Vai para a fila antes de enviar: se o app fechar ou o sinal cair no meio, o treino não se perde.
+  gravarLocal(CHAVE_FILA, [...lerFila().filter((x) => x.p_id !== p.p_id), p])
   try {
-    await enviar(p)
+    const fim = await comPrazo<'enviada' | 'guardada'>(enviar(p).then(() => { tirarDaFila(p.p_id); return 'enviada' }), 5000, () => 'guardada')
     guardarSessaoAtiva(null)
-    return 'enviada'
+    return fim
   } catch (e) {
-    if (!semInternet(e)) throw e
-    gravarLocal(CHAVE_FILA, [...(lerLocal<Pendente[]>(CHAVE_FILA) ?? []).filter((x) => x.p_id !== p.p_id), p])
+    if (!semInternet(e)) {
+      tirarDaFila(p.p_id)
+      throw e
+    }
     guardarSessaoAtiva(null)
     return 'guardada'
   }
@@ -399,10 +415,10 @@ export async function descartarSessao(s: SessaoLocal): Promise<void> {
 /** Manda os treinos que ficaram no celular. Devolve quantos subiram. */
 export async function enviarFila(): Promise<number> {
   let subiram = 0
-  for (const p of lerLocal<Pendente[]>(CHAVE_FILA) ?? []) {
+  for (const p of lerFila()) {
     try {
       await enviar(p)
-      gravarLocal(CHAVE_FILA, (lerLocal<Pendente[]>(CHAVE_FILA) ?? []).filter((x) => x.p_id !== p.p_id))
+      tirarDaFila(p.p_id)
       subiram++
     } catch (e) {
       if (semInternet(e)) break

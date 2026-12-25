@@ -25,6 +25,21 @@ export function useHoje(): string {
   return hoje
 }
 
+/** Há internet? O celular avisa quando cai e quando volta. */
+export function useOnline(): boolean {
+  const [online, setOnline] = useState(() => navigator.onLine)
+  useEffect(() => {
+    const conferir = () => setOnline(navigator.onLine)
+    window.addEventListener('online', conferir)
+    window.addEventListener('offline', conferir)
+    return () => {
+      window.removeEventListener('online', conferir)
+      window.removeEventListener('offline', conferir)
+    }
+  }, [])
+  return online
+}
+
 /** Guarda a última versão de uma função sem refazer os efeitos que a usam. */
 export function useAtual<T>(v: T) {
   const r = useRef(v)

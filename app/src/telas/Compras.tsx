@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { Contexto } from '../App'
 import { compartilhar } from '../plataforma'
 import { carregarAlimentos, carregarPlanos, descreverDias, erroTexto, fmt, hojeISO, nomeTipo, somarDias, type PlanoRefeicao } from '../dados'
+import { comCopia } from '../local'
 import {
   carregarDias, carregarReceitas, diasEntre, formatarPeso, inicioSemana, montarCompras, refeicoesDoDia, rotuloDia, rotuloSemana,
   type DiaPlano, type LinhaCompra, type Receita,
@@ -13,13 +14,14 @@ import {
 } from '../compras'
 
 interface Dados {
+  semana: string
   planos: PlanoRefeicao[]
   dias: DiaPlano[]
   receitas: Receita[]
   categoria: Map<string, string | null>
 }
 
-export default function Compras({ ctx }: { ctx: Contexto }) {
+export default function Compras({ ctx, versao }: { ctx: Contexto; versao: number }) {
   const hoje = hojeISO()
   const [semana, setSemana] = useState(proximaSemana(hoje))
   const [quem, setQuem] = useState<Set<string>>(new Set(ctx.pessoas.map((p) => p.id)))
@@ -35,28 +37,30 @@ export default function Compras({ ctx }: { ctx: Contexto }) {
 
   useEffect(() => {
     let vivo = true
-    setDados(null)
+    setDados((d) => (d?.semana === semana ? d : null))
     setErro(null)
     ;(async () => {
       try {
-        const planos = await carregarPlanos(ctx.pessoas.map((p) => p.id))
-        const [dias, receitas, alimentos, esc, marc] = await Promise.all([
-          carregarDias(planos.map((p) => p.id), semana, ate),
-          carregarReceitas(),
-          carregarAlimentos(),
-          carregarEscolhas(ctx.familiaId, semana),
+        const [x, marc] = await Promise.all([
+          comCopia('compras', async () => {
+            const planos = await carregarPlanos(ctx.pessoas.map((p) => p.id))
+            const [dias, receitas, alimentos, esc] = await Promise.all([
+              carregarDias(planos.map((p) => p.id), semana, ate), carregarReceitas(), carregarAlimentos(), carregarEscolhas(ctx.familiaId, semana),
+            ])
+            return { semana, planos, dias, receitas, categorias: alimentos.map((a) => [a.id, a.categoria] as [string, string | null]), esc }
+          }, (c) => c.semana === semana),
           carregarMarcadas(ctx.familiaId, semana),
         ])
         if (!vivo) return
-        setDados({ planos, dias, receitas, categoria: new Map(alimentos.map((a) => [a.id, a.categoria])) })
-        setEscolhas(esc)
+        setDados({ semana, planos: x.planos, dias: x.dias, receitas: x.receitas, categoria: new Map(x.categorias) })
+        setEscolhas(x.esc)
         setMarcadas(marc)
       } catch (e) {
         if (vivo) setErro(erroTexto(e))
       }
     })()
     return () => { vivo = false }
-  }, [ctx.familiaId, ctx.pessoas, semana, ate])
+  }, [ctx.familiaId, ctx.pessoas, semana, ate, versao])
 
   // O outro pode estar marcando no mercado ao mesmo tempo: ao voltar para o app, relê o que já foi pego.
   const reler = useCallback(() => {

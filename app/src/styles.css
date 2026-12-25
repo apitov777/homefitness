@@ -367,6 +367,8 @@ button.coracao.ativa { color: var(--alerta); }
 .foto-editor .sem-foto { height: 120px; border-radius: 16px; }
 .botao-arquivo { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 14px; border: 1px solid var(--linha); border-radius: 12px; background: var(--cartao); font-weight: 500; cursor: pointer; }
 .botao-arquivo input { display: none; }
+.sem-sinal { max-width: 560px; margin: calc(8px + env(safe-area-inset-top)) auto 0; padding: 7px 14px; width: fit-content; font-size: .85rem; border-radius: 999px; background: var(--linha); }
+.sem-sinal + .tela { padding-top: 12px; }
 .aviso-caixa { color: var(--alerta); background: var(--alerta-claro); padding: 10px 12px; border-radius: 10px; }
 .saldo .linha button { flex: 1; }
 .dia-semana { padding: 12px 14px; }

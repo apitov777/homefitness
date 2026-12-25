@@ -151,10 +151,8 @@ export default function Hoje({ ctx, versao, onRegistrar }: { ctx: Contexto; vers
   useEffect(() => {
     let vivo = true
     const ler = () => lerDia(ids, data)
-    ;(data === hojeISO() ? comCopia('hoje', ler) : ler())
+    ;(data === hojeISO() ? comCopia('hoje', ler, (d) => d.chave === chave) : ler())
       .then((d) => {
-        // Sem internet e com a cópia de outro dia: não serve para este.
-        if (d.chave !== chave) throw new Error('Failed to fetch')
         lidos.set(chave, d)
         if (vivo) { setLido(d); setErro(null) }
       })

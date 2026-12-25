@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { erroTexto, fmt, lerNumero } from '../dados'
+import { comPrazo } from '../local'
 import { kcalTreino, rotuloDia } from '../semana'
 import { bipe, manterTelaAcesa, prepararSom } from '../som'
 import {
@@ -223,7 +224,7 @@ function Terminar({ sessao: s, peso, feitas, total, onFechar, onFim, onDescartar
       const ids = [...new Set(seriesFeitas(s).map((x) => x.exercicio_id))]
       const historico: Record<string, PontoEvolucao[]> = {}
       try {
-        await Promise.all(ids.map(async (id) => { historico[id] = await carregarEvolucao(s.pessoaId, id) }))
+        await comPrazo(Promise.all(ids.map(async (id) => { historico[id] = await carregarEvolucao(s.pessoaId, id) })), 3000, () => [])
       } catch { /* sem sinal não dá para comparar com o histórico; o treino é salvo do mesmo jeito */ }
       const situacao = await terminarSessao(s, { minutos: min, esforco, kcal: lerNumero(relogioKcal) || null, observacao: obs.trim() })
       onFim({ nome: s.nome, situacao, minutos: min, series: feitas, volume, kcal, recordes: recordes(s, historico) })

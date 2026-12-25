@@ -3,11 +3,12 @@ import type { Session } from '@supabase/supabase-js'
 import { sessaoGuardada, supabase } from './supabase'
 import { cadastroIncompleto, carregarPessoas, erroTexto, type Pessoa } from './dados'
 import { convitePendente, guardarConvitePendente } from './familia'
-import { comCopia, limparLocal, pedirArmazenamentoFixo, semInternet } from './local'
+import { enviarMarcas, marcasNaFila } from './compras'
+import { aoChegarAtraso, comCopia, limparLocal, pedirArmazenamentoFixo, semInternet } from './local'
 import { renovarInscricao } from './avisos'
 import { ultimoPeso, type Treino as TreinoPlano } from './semana'
-import { avisarInicio, carregarUltimas, descartarSessao, enviarFila, guardarSessaoAtiva, iniciarSessao, lerSessaoAtiva, type SessaoLocal } from './treino'
-import { aoVoltar, destinoDaUrl, ouvirDestinos, type Destino } from './uso'
+import { avisarInicio, carregarUltimas, descartarSessao, enviarFila, guardarSessaoAtiva, iniciarSessao, lerSessaoAtiva, sessoesNaFila, type SessaoLocal } from './treino'
+import { aoVoltar, destinoDaUrl, ouvirDestinos, useOnline, type Destino } from './uso'
 import Login from './telas/Login'
 import Onboarding from './telas/Onboarding'
 import Cadastro from './telas/Cadastro'
@@ -74,6 +75,8 @@ export default function App() {
   const [pesoSessao, setPesoSessao] = useState<number | null>(null)
   const [resultado, setResultado] = useState<ResultadoSessao | null>(null)
   const atualizadoEm = useRef(Date.now())
+  const online = useOnline()
+  const estavaOnline = useRef(online)
 
   useEffect(() => {
     // Sem internet e com o acesso vencido, abre com a sessão guardada; ela se renova quando o sinal voltar.
@@ -103,11 +106,13 @@ export default function App() {
   // O iPhone congela o app por horas. Ao voltar: manda o que ficou na fila, atualiza as telas e procura versão nova.
   useEffect(() => {
     if (!session) return
-    const mandar = () => enviarFila().then((n) => n && setVersaoHoje((v) => v + 1)).catch(() => undefined)
+    const mandar = () => Promise.all([enviarFila(), enviarMarcas()]).then(([n]) => n).then((n) => n && setVersaoHoje((v) => v + 1)).catch(() => undefined)
     mandar()
     pedirArmazenamentoFixo()
     renovarInscricao().catch(() => undefined)
-    return aoVoltar(() => {
+    // Sinal fraco não dispara "voltou a internet": enquanto houver algo na fila, tenta de minuto em minuto.
+    const tentar = setInterval(() => { if (sessoesNaFila() || marcasNaFila()) mandar() }, 60000)
+    const parar = aoVoltar(() => {
       mandar()
       if (Date.now() - atualizadoEm.current < 60000) return
       atualizadoEm.current = Date.now()
@@ -115,6 +120,7 @@ export default function App() {
       renovarInscricao().catch(() => undefined)
       navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => undefined)
     })
+    return () => { clearInterval(tentar); parar() }
   }, [session])
 
   useEffect(() => guardarSessaoAtiva(sessaoAtiva), [sessaoAtiva])
@@ -147,6 +153,16 @@ export default function App() {
     if (session) carregarFamilia()
     else setFamiliaId(undefined)
   }, [session, carregarFamilia])
+
+  // As telas podem ter aberto com a cópia do celular: quando o sinal volta ou a leitura lenta termina, relê.
+  useEffect(() => {
+    if (online && !estavaOnline.current) {
+      setVersaoHoje((v) => v + 1)
+      carregarFamilia()
+    }
+    estavaOnline.current = online
+  }, [online, carregarFamilia])
+  useEffect(() => aoChegarAtraso((chave) => (chave === 'familia' || chave === 'pessoas' ? carregarFamilia() : setVersaoHoje((v) => v + 1))), [carregarFamilia])
 
   if (session === undefined) return <div className="carregando">Carregando…</div>
   if (!session) return <Login convite={convite} />
@@ -242,6 +258,7 @@ export default function App() {
   return (
     <div className="app">
       <main className="conteudo">
+        {!online && <p className="sem-sinal" role="status">Sem internet: mostrando a última leitura.</p>}
         {aba === 'hoje' && <Hoje ctx={ctx} versao={versaoHoje} onRegistrar={() => abrirRegistrar()} />}
         {aba === 'registrar' && (
           <Registrar key={registrarInicial?.alimento.id ?? ''} ctx={ctx} inicial={registrarInicial} onSalvo={() => { setVersaoHoje((v) => v + 1); setAba('hoje') }} />
@@ -250,7 +267,7 @@ export default function App() {
         {aba === 'receitas' && <Receitas ctx={ctx} onRegistrar={abrirRegistrar} />}
         {aba === 'treino' && <Treino ctx={ctx} versao={versaoHoje} />}
         {aba === 'peso' && <Peso key={partePeso} ctx={ctx} parteInicial={partePeso} versao={versaoHoje} />}
-        {aba === 'compras' && <Compras ctx={ctx} />}
+        {aba === 'compras' && <Compras ctx={ctx} versao={versaoHoje} />}
         {aba === 'alarmes' && <Alarmes ctx={ctx} onVoltar={() => setAba('hoje')} />}
         {aba === 'perfil' && <Perfil ctx={ctx} onVoltar={() => setAba('hoje')} />}
       </main>

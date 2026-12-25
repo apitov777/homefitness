@@ -5,9 +5,10 @@ import {
   ATIVIDADES, carregarTreinos, diaDaSemana, diasEntre, inicioSemana, kcalTreino, nomeTreino, rotuloDia, salvarTreino, ultimoPeso, type Treino as TreinoPlano,
 } from '../semana'
 import {
-  apagarSessao, carregarEvolucao, carregarExerciciosFeitos, carregarSeriesDaSessao, carregarSeriesPorGrupo, carregarSessoes, descreverSeries, GRUPOS,
+  apagarSessao, carregarEvolucao, carregarExerciciosFeitos, carregarSeriesDaSessao, carregarSeriesPorGrupo, carregarSessoes, comPendentes, descreverSeries, GRUPOS,
   marcarTreino, registrarAvulso, seriesPlanejadas, type Exercicio, type Grupo, type PontoEvolucao, type Sessao,
 } from '../treino'
+import { comCopia } from '../local'
 import { useHoje } from '../uso'
 import { Chave, EscolherPessoa, Segmentos, Vazio } from './Comuns'
 import EditorFicha from './EditorFicha'
@@ -28,7 +29,7 @@ export default function Treino({ ctx, versao }: { ctx: Contexto; versao: number 
   const [parte, setParte] = useState<Parte>('hoje')
   const [sel, setSel] = useState(ctx.eu?.id ?? ctx.pessoas[0]?.id)
   const [treinos, setTreinos] = useState<TreinoPlano[] | null>(null)
-  const [sessoes, setSessoes] = useState<Sessao[]>([])
+  const [lidas, setSessoes] = useState<Sessao[]>([])
   const [peso, setPeso] = useState<number | null>(null)
   const [editando, setEditando] = useState<Editando>(null)
   const [erro, setErro] = useState<string | null>(null)
@@ -45,8 +46,7 @@ export default function Treino({ ctx, versao }: { ctx: Contexto; versao: number 
         if (!vivo) return
         setTreinos(ts)
         setErro(null)
-        // A ficha abre mesmo sem sinal; o resto espera a internet.
-        const [ss, p] = await Promise.all([carregarSessoes([sel], somarDias(seg, -84), somarDias(seg, 6)), ultimoPeso(sel)])
+        const [ss, p] = await comCopia('sessoes.' + sel, () => Promise.all([carregarSessoes([sel], somarDias(seg, -84), somarDias(seg, 6)), ultimoPeso(sel)]))
         if (!vivo) return
         setSessoes(ss)
         setPeso(p)
@@ -59,6 +59,7 @@ export default function Treino({ ctx, versao }: { ctx: Contexto; versao: number 
 
   if (!pessoa || !sel) return null
   const mudou = () => { setTick((x) => x + 1); ctx.dadosMudaram() }
+  const sessoes = comPendentes(lidas, sel, somarDias(seg, -84), somarDias(seg, 6))
   const fim = (salvou: boolean) => { setEditando(null); if (salvou) mudou() }
 
   if (editando?.tipo === 'ficha')

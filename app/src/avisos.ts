@@ -23,8 +23,9 @@ export async function estadoAvisos(): Promise<EstadoAvisos> {
   const sub = await inscricaoAtual()
   if (!sub) return 'desligado'
   // O aparelho pode estar gravado para outra pessoa que usou o app nele.
-  const { count } = await supabase.from('push_inscricao').select('id', { count: 'exact', head: true }).eq('endpoint', sub.endpoint)
-  return count ? 'ligado' : 'desligado'
+  const { count, error } = await supabase.from('push_inscricao').select('id', { count: 'exact', head: true }).eq('endpoint', sub.endpoint)
+  // Sem internet não dá para conferir: a inscrição existe, então não assusta com "desligado".
+  return count || error ? 'ligado' : 'desligado'
 }
 
 function base64UrlParaBytes(s: string): Uint8Array<ArrayBuffer> {

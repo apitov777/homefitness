@@ -59,6 +59,9 @@ select public.salvar_sessao(:'s1', :'pa', jsonb_build_object('treino_plano_id', 
                     jsonb_build_object('exercicio_id', :'supino', 'ordem', 0, 'serie', 2, 'carga_kg', 62.5, 'reps', 8)));
 select pg_temp.confere('reenviar não duplica sessão', (select count(*) from treino_sessao)::int, 1);
 select pg_temp.confere('reenviar não duplica séries', (select count(*) from treino_serie)::int, 2);
+-- O aviso de "começou" que chega atrasado não apaga o treino pronto.
+select public.salvar_sessao(:'s1', :'pa', jsonb_build_object('treino_plano_id', :'ficha', 'data', '2026-12-28', 'status', 'andamento', 'nome', 'A'));
+select pg_temp.confere('começo atrasado não mexe no treino feito', (select status || ' ' || (select count(*) from treino_serie) from treino_sessao where id = :'s1'), 'feito 2');
 select pg_temp.confere('última vez do supino: 2 séries', (select count(*) from ultimas_series(:'pa', array[:'supino', :'cavalinho']::uuid[]))::int, 2);
 -- 1RM: 60 × (1 + 10/30) = 80; 62,5 × (1 + 8/30) = 79,2
 select pg_temp.confere('1RM estimada', (select um_rm from evolucao_exercicio(:'pa', :'supino')), 80.0::numeric);

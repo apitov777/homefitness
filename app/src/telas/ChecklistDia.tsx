@@ -6,7 +6,7 @@ import { apagarAgua, carregarAgua, carregarTomados, dosesDoDia, marcarTomado, re
 import { comCopia } from '../local'
 import { carregarMedidas, metaRefeita, type Medida } from '../peso'
 import { diaDaSemana, nomeTreino, type MetaDia, type Treino } from '../semana'
-import { apagarSessao, carregarSessoes, marcarTreino, type Sessao } from '../treino'
+import { apagarSessao, carregarSessoes, comPendentes, marcarTreino, type Sessao } from '../treino'
 import Folha from './Folha'
 import Icone from './Icones'
 import { PesagemRapida } from './Peso'
@@ -40,10 +40,8 @@ export default function ChecklistDia({ ctx, pessoa, data, ehHoje, treinos, meta,
   useEffect(() => {
     let vivo = true
     const ler = () => lerChecklist(pessoa.id, data)
-    ;(ehHoje ? comCopia('checklist.' + pessoa.id, ler) : ler())
+    ;(ehHoje ? comCopia('checklist.' + pessoa.id, ler, (x) => x.chave === chave) : ler())
       .then((x) => {
-        // Sem internet e com a cópia de outro dia: não serve para este.
-        if (x.chave !== chave) throw new Error('Failed to fetch')
         lidas.set(chave, x)
         if (vivo) { setLido(x); setErro(null) }
       })
@@ -67,7 +65,8 @@ export default function ChecklistDia({ ctx, pessoa, data, ehHoje, treinos, meta,
 
   if (!l) return erro ? <p className="erro">{erro}</p> : <section className="cartao checklist-dia"><p className="dica">Carregando…</p></section>
 
-  const { medidas, sessoes, copos, suplementos, tomados } = l
+  const { medidas, copos, suplementos, tomados } = l
+  const sessoes = comPendentes(l.sessoes, pessoa.id, data, data)
   const deHoje = medidas.find((m) => m.data === data && m.peso_kg != null)
   const ultimo = [...medidas].reverse().find((m) => m.peso_kg != null && m.data <= data)
   const bebido = copos.reduce((s, c) => s + c.ml, 0)

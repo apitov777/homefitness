@@ -7,6 +7,7 @@ import {
 } from '../dados'
 import { alvoDaRefeicao, desvio, escalarParaKcal, kcalDe, letra, modeloDoDia, naFaixa, opcoesDe, resumoDieta, sugerirOpcoes } from '../dietas'
 import { carregarFavoritas, carregarMetasDia, carregarReceitas, diaDaSemana, gramasParaFechar, porcaoDe, receitasDoPlano, type Favorita, type Receita } from '../semana'
+import { comCopia } from '../local'
 import { Vazio } from './Comuns'
 import FavoritasSemana from './FavoritasSemana'
 
@@ -332,12 +333,14 @@ export default function Dietas({ ctx, sel, onMontar }: { ctx: Contexto; sel: str
     ;(async () => {
       try {
         const hoje = hojeISO()
-        const [ds, metas, md] = await Promise.all([carregarDietas([sel]), carregarMetasVigentes([sel]), carregarMetasDia([sel], hoje, somarDias(hoje, 6))])
-        const rs = await Promise.all(ds.map((d) => carregarRefeicoesDaDieta(d.id)))
-        const mapa = new Map(ds.map((d, i) => [d.id, rs[i]]))
-        const c = await carregarComposicao([...new Set(rs.flat().flatMap((p) => opcoesDe(p).flatMap((o) => o.itens.map((i) => i.alimento.id))))])
+        const { ds, metas, md, rs, c } = await comCopia('dietas.' + sel, async () => {
+          const [ds, metas, md] = await Promise.all([carregarDietas([sel]), carregarMetasVigentes([sel]), carregarMetasDia([sel], hoje, somarDias(hoje, 6))])
+          const rs = await Promise.all(ds.map((d) => carregarRefeicoesDaDieta(d.id)))
+          const c = await carregarComposicao([...new Set(rs.flat().flatMap((p) => opcoesDe(p).flatMap((o) => o.itens.map((i) => i.alimento.id))))])
+          return { ds, metas, md, rs, c: [...c] }
+        })
         if (!vivo) return
-        setDietas(ds); setRefeicoes(mapa); setComp(c)
+        setDietas(ds); setRefeicoes(new Map(ds.map((d, i) => [d.id, rs[i]]))); setComp(new Map(c))
         setMetaKcal(metas[sel]?.kcal ?? null)
         setMetaPorDia(new Map(md.filter((m) => m.kcal != null).map((m) => [diaDaSemana(m.data), m.kcal!])))
         setErro(null)
