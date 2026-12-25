@@ -11,7 +11,7 @@ import {
   carregarDias, carregarFavoritas, ehFavorita, carregarMetasDia, carregarReceitas, carregarTreinos, definirDias, diaDaSemana, diasEntre,
   formatarPeso, gramasParaFechar, inicioSemana, kcalItens, mesDe, montarCompras, montarSemana, porcaoDe, receitasDoPlano,
   refeicoesDoDia, rotuloDia, rotuloMes, rotuloSemana, situacaoDia,
-  type DiaDefinido, type DiaPlano, type Favorita, type MetaDia, type Receita, type RefeicaoDoDia, type Treino,
+  type DiaDefinido, type DiaPlano, type Favorita, type MetaDia, type Receita, type RefeicaoDoDia, type Treino, nomeTreino,
 } from '../semana'
 import Folha from './Folha'
 
@@ -648,7 +648,7 @@ export default function Semana({ ctx, sel, onIrPara }: { ctx: Contexto; sel: str
               <span className={'kcal s-' + (s ?? 'sem')}>{fmt(p)}{m?.kcal ? ` / ${fmt(m.kcal)}` : ''} kcal</span>
             </div>
             {treinosDe(d).map((t) => (
-              <small key={t.id} className="treino-dia">🏋 {t.atividade} · {t.minutos} min</small>
+              <small key={t.id} className="treino-dia">{nomeTreino(t)} · {t.minutos} min</small>
             ))}
             <ul className="refeicoes-dia">
               {refs.map((r) => (

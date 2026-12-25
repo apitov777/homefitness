@@ -1,4 +1,4 @@
-// Avisos do plano de refeições por Web Push.
+// Avisos e alarmes do app (refeições, treino, pesagem, água, suplementos, compras e resumos) por Web Push.
 // - {acao: "chave"}: devolve a chave pública VAPID (gera o par no primeiro uso).
 // - {acao: "teste"}: manda um aviso de teste para os aparelhos do usuário logado.
 // - {acao: "rodar"}: chamado pelo pg_cron a cada minuto, com o token de push_config.
@@ -8,8 +8,9 @@ import * as webpush from 'jsr:@negrel/webpush@0.5.0'
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const CHAVE_SERVICO =
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}').default
-// Contato exigido pelo VAPID (RFC 8292); um https evita expor e-mail pessoal.
-const CONTATO = Deno.env.get('VAPID_CONTATO') ?? 'https://apitov777.github.io/homefitness/'
+// Endereço do app: abre ao tocar no aviso e serve de contato do VAPID (RFC 8292), sem expor e-mail pessoal.
+const APP = Deno.env.get('APP_URL') ?? 'https://apitov777.github.io/homefitness/'
+const CONTATO = Deno.env.get('VAPID_CONTATO') ?? APP
 
 const db = createClient(SUPABASE_URL, CHAVE_SERVICO, { auth: { persistSession: false } })
 
@@ -53,7 +54,19 @@ async function chaves(): Promise<{ publica: string; servidor: webpush.Applicatio
 }
 
 interface Inscricao { id: string; user_id: string; endpoint: string; p256dh: string; auth: string }
-interface Aviso { chave: string; user_id: string; titulo: string; corpo: string }
+interface Aviso { chave: string; user_id: string; titulo: string; corpo: string; destino?: string }
+
+/**
+ * Formato declarativo (Safari 18.4+): o iPhone mostra o aviso mesmo se o service worker tiver sido descartado, e assim
+ * a inscrição não se perde. Os outros navegadores leem o mesmo JSON no push-sw.js.
+ */
+function mensagem(a: Aviso): string {
+  return JSON.stringify({
+    web_push: 8030,
+    notification: { title: a.titulo, body: a.corpo, navigate: `${APP}?ir=${a.destino ?? 'hoje'}`, lang: 'pt-BR', tag: a.chave, silent: false },
+    destino: a.destino ?? 'hoje',
+  })
+}
 
 async function enviar(avisos: Aviso[]) {
   if (!avisos.length) return { enviados: 0, removidos: 0, falhas: 0 }
@@ -73,7 +86,7 @@ async function enviar(avisos: Aviso[]) {
         try {
           await servidor
             .subscribe({ endpoint: i.endpoint, keys: { p256dh: i.p256dh, auth: i.auth } })
-            .pushTextMessage(JSON.stringify({ titulo: a.titulo, corpo: a.corpo, tag: a.chave }), {
+            .pushTextMessage(mensagem(a), {
               urgency: webpush.Urgency.High,
               ttl: 3600,
             })
@@ -110,8 +123,9 @@ Deno.serve(async (req) => {
       const r = await enviar([{
         chave: 'teste:' + Date.now(),
         user_id: data.user.id,
-        titulo: 'Avisos ligados ✅',
-        corpo: 'É assim que o app vai lembrar das refeições do plano.',
+        titulo: 'Alarmes ligados ✅',
+        corpo: 'É assim que o app vai lembrar de comer, treinar, se pesar e beber água.',
+        destino: 'alarmes',
       }])
       return resposta(r)
     }

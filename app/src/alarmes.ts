@@ -71,13 +71,14 @@ export async function apagarAlarme(id: string): Promise<void> {
   if (error) throw error
 }
 
-/** Liga os alarmes recomendados que a pessoa ainda não tem; não mexe nos que ela já configurou. */
-export async function ligarRecomendados(pessoaId: string, tipos: (keyof typeof PADRAO)[], horas: Partial<Record<keyof typeof PADRAO, { horas: string[]; dias: number[] }>> = {}): Promise<void> {
+/** Aplica de uma vez a escolha de "Montar minha rotina": com horário liga, nulo desliga o que estava ligado. */
+export async function aplicarAlarmes(pessoaId: string, escolha: Record<keyof typeof PADRAO, { horas: string[]; dias: number[] } | null>): Promise<void> {
   const atuais = await carregarAlarmes([pessoaId])
-  for (const tipo of tipos) {
+  for (const tipo of Object.keys(escolha) as (keyof typeof PADRAO)[]) {
     const atual = atuais.find((a) => a.tipo === tipo)
-    const v = horas[tipo] ?? (atual ? { horas: atual.horas, dias: atual.dias } : PADRAO[tipo])
-    await salvarAlarme({ id: atual?.id ?? null, pessoa_id: pessoaId, tipo, nome: null, ativo: true, ...v })
+    const v = escolha[tipo]
+    if (v) await salvarAlarme({ id: atual?.id ?? null, pessoa_id: pessoaId, tipo, nome: null, ativo: true, ...v })
+    else if (atual?.ativo) await salvarAlarme({ ...atual, ativo: false })
   }
 }
 
@@ -99,22 +100,6 @@ export async function salvarSuplemento(s: Omit<Suplemento, 'id'> & { id: string 
 /** Parou de tomar: encerra ontem, para o histórico continuar. */
 export async function encerrarSuplemento(id: string, ontem: string): Promise<void> {
   const { error } = await supabase.from('suplemento_uso').update({ fim: ontem }).eq('id', id)
-  if (error) throw error
-}
-
-export interface Tomado { suplemento_id: string; hora: string }
-
-export async function carregarTomados(suplementoIds: string[], data: string): Promise<Tomado[]> {
-  if (!suplementoIds.length) return []
-  const { data: l, error } = await supabase.from('suplemento_tomado').select('suplemento_id, hora').in('suplemento_id', suplementoIds).eq('data', data)
-  if (error) throw error
-  return (l as Tomado[]).map((t) => ({ ...t, hora: curta(t.hora) }))
-}
-
-export async function marcarTomado(suplementoId: string, data: string, hora: string, tomou: boolean): Promise<void> {
-  const { error } = tomou
-    ? await supabase.from('suplemento_tomado').upsert({ suplemento_id: suplementoId, data, hora }, { onConflict: 'suplemento_id,data,hora' })
-    : await supabase.from('suplemento_tomado').delete().eq('suplemento_id', suplementoId).eq('data', data).eq('hora', hora)
   if (error) throw error
 }
 
