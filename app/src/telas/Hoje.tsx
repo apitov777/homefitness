@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { Contexto } from '../App'
 import { supabase } from '../supabase'
 import {
-  carregarComposicao, carregarDietas, carregarMetasVigentes, carregarPlanos, erroTexto, fmt, somarDias,
+  carregarComposicao, carregarDietas, carregarMetasVigentes, carregarPlanos, erroTexto, fmt, hojeISO, somarDias,
   TIPOS_REFEICAO,
   type Checagem, type Composicao, type Dieta, type Meta, type Pessoa, type PlanoRefeicao, type TipoRefeicao,
 } from '../dados'
@@ -11,6 +11,7 @@ import { andamentoDia, ehAMais, feitasDoPlano } from '../hoje'
 import { carregarAlarmes } from '../alarmes'
 import { estadoAvisos, type EstadoAvisos } from '../avisos'
 import { saudacao } from '../dia'
+import { comCopia } from '../local'
 import { useHoje } from '../uso'
 import { idadeEm } from '../calc'
 import { carregarDias, carregarMetasDia, carregarTreinos, diaDaSemana, type MetaDia, type Treino } from '../semana'
@@ -78,6 +79,50 @@ function Barra({ rotulo, valor, meta, unidade }: { rotulo: string; valor: number
   )
 }
 
+/** Tudo que a tela mostra de um dia, em formato que cabe na cópia do celular. */
+interface DiaLido {
+  chave: string
+  refeicoes: RefeicaoDia[]
+  planos: PlanoRefeicao[]
+  metasDia: MetaDia[]
+  treinos: Treino[]
+  checagens: Checagem[]
+  dietas: Dieta[]
+  comp: [string, Composicao][]
+  metas: Record<string, Meta>
+}
+const VAZIO: Omit<DiaLido, 'chave'> = { refeicoes: [], planos: [], metasDia: [], treinos: [], checagens: [], dietas: [], comp: [], metas: {} }
+const lidos = new Map<string, DiaLido>()
+
+async function lerDia(ids: string[], data: string): Promise<DiaLido> {
+  const [{ data: refs, error }, ps, { data: chs, error: e2 }, dietas, metasDia, treinos, metas] = await Promise.all([
+    supabase
+      .from('refeicao')
+      .select('id, pessoa_id, tipo, hora, refeicao_grupo_id, refeicao_grupo:refeicao_grupo_id(descricao), item_refeicao(id, quantidade_g, medida_caseira, alimento:alimento_id(id, nome))')
+      .in('pessoa_id', ids)
+      .eq('data', data)
+      .eq('planejada', false)
+      .order('hora', { nullsFirst: true }),
+    carregarPlanos(ids),
+    supabase.from('plano_checagem').select('id, plano_refeicao_id, data, status, refeicao_id, opcao_id').eq('data', data),
+    carregarDietas(ids), carregarMetasDia(ids, data, data), carregarTreinos(ids), carregarMetasVigentes(ids),
+  ])
+  if (error ?? e2) throw error ?? e2
+  const refeicoes = refs as unknown as RefeicaoDia[]
+  const diasDoPlano = await carregarDias(ps.map((p) => p.id), data, data)
+  // Onde a Semana trocou a refeição neste dia, valem os itens do dia.
+  const planos = ps.map((p) => {
+    const d = diasDoPlano.find((x) => x.plano_refeicao_id === p.id)
+    return d ? { ...p, plano_item: d.plano_dia_item, plano_opcao: [] } : p
+  })
+  const comp = await carregarComposicao([...new Set([
+    ...refeicoes.flatMap((r) => r.item_refeicao.map((i) => i.alimento.id)),
+    ...planos.flatMap((p) => p.plano_item.map((i) => i.alimento.id)),
+    ...planos.flatMap((p) => p.plano_opcao.flatMap((o) => o.plano_opcao_item.map((i) => i.alimento.id))),
+  ])])
+  return { chave: data + ids.join(), refeicoes, planos, metasDia, treinos, checagens: chs as Checagem[], dietas, comp: [...comp], metas }
+}
+
 export default function Hoje({ ctx, versao, onRegistrar }: { ctx: Contexto; versao: number; onRegistrar: () => void }) {
   const hoje = useHoje()
   const [data, setData] = useState(hoje)
@@ -89,18 +134,10 @@ export default function Hoje({ ctx, versao, onRegistrar }: { ctx: Contexto; vers
   }
   const [avisos, setAvisos] = useState<EstadoAvisos | null>(null)
   const [temPesagem, setTemPesagem] = useState(true)
-  const [refeicoes, setRefeicoes] = useState<RefeicaoDia[]>([])
-  const [comp, setComp] = useState<Map<string, Composicao>>(new Map())
-  const [metas, setMetas] = useState<Record<string, Meta>>({})
+  const [lido, setLido] = useState<DiaLido | null>(null)
   const [recs, setRecs] = useState<Recomendacao[]>([])
   const [erro, setErro] = useState<string | null>(null)
-  const [carregando, setCarregando] = useState(true)
   const [abertoMicros, setAbertoMicros] = useState<string | null>(null)
-  const [planos, setPlanos] = useState<PlanoRefeicao[]>([])
-  const [metasDia, setMetasDia] = useState<MetaDia[]>([])
-  const [treinos, setTreinos] = useState<Treino[]>([])
-  const [checagens, setChecagens] = useState<Checagem[]>([])
-  const [dietas, setDietas] = useState<Dieta[]>([])
   const [tick, setTick] = useState(0)
   // Pessoa aberta embaixo da meta da família: quem está logado, por padrão.
   const [sel, setSel] = useState<string | null>(null)
@@ -108,58 +145,25 @@ export default function Hoje({ ctx, versao, onRegistrar }: { ctx: Contexto; vers
   const ids = useMemo(() => ctx.pessoas.map((p) => p.id), [ctx.pessoas])
   const pessoaSel = ctx.pessoas.find((p) => p.id === sel) ?? ctx.eu ?? ctx.pessoas[0]
 
+  // O que já foi lido deste dia aparece na hora ao trocar de aba; a leitura nova entra por cima.
+  const chave = data + ids.join()
+  const dia = lido?.chave === chave ? lido : lidos.get(chave) ?? null
   useEffect(() => {
     let vivo = true
-    ;(async () => {
-      setCarregando(true)
-      try {
-        const { data: refs, error } = await supabase
-          .from('refeicao')
-          .select('id, pessoa_id, tipo, hora, refeicao_grupo_id, refeicao_grupo:refeicao_grupo_id(descricao), item_refeicao(id, quantidade_g, medida_caseira, alimento:alimento_id(id, nome))')
-          .in('pessoa_id', ids)
-          .eq('data', data)
-          .eq('planejada', false)
-          .order('hora', { nullsFirst: true })
-        if (error) throw error
-        const lista = refs as unknown as RefeicaoDia[]
-        const [ps, { data: chs, error: e2 }, ds] = await Promise.all([
-          carregarPlanos(ids),
-          supabase.from('plano_checagem').select('id, plano_refeicao_id, data, status, refeicao_id, opcao_id').eq('data', data),
-          carregarDietas(ids),
-        ])
-        if (e2) throw e2
-        const [diasDoPlano, md, ts] = await Promise.all([
-          carregarDias(ps.map((p) => p.id), data, data), carregarMetasDia(ids, data, data), carregarTreinos(ids),
-        ])
-        // Onde a Semana trocou a refeição neste dia, valem os itens do dia.
-        const efetivos = ps.map((p) => {
-          const d = diasDoPlano.find((x) => x.plano_refeicao_id === p.id)
-          return d ? { ...p, plano_item: d.plano_dia_item, plano_opcao: [] } : p
-        })
-        const alimentoIds = [...new Set([
-          ...lista.flatMap((r) => r.item_refeicao.map((i) => i.alimento.id)),
-          ...efetivos.flatMap((p) => p.plano_item.map((i) => i.alimento.id)),
-          ...efetivos.flatMap((p) => p.plano_opcao.flatMap((o) => o.plano_opcao_item.map((i) => i.alimento.id))),
-        ])]
-        const [c, m] = await Promise.all([carregarComposicao(alimentoIds), carregarMetasVigentes(ids)])
-        if (!vivo) return
-        setRefeicoes(lista)
-        setPlanos(efetivos)
-        setMetasDia(md)
-        setTreinos(ts)
-        setChecagens(chs as Checagem[])
-        setDietas(ds)
-        setComp(c)
-        setMetas(m)
-        setErro(null)
-      } catch (e) {
-        if (vivo) setErro(erroTexto(e))
-      } finally {
-        if (vivo) setCarregando(false)
-      }
-    })()
+    const ler = () => lerDia(ids, data)
+    ;(data === hojeISO() ? comCopia('hoje', ler) : ler())
+      .then((d) => {
+        // Sem internet e com a cópia de outro dia: não serve para este.
+        if (d.chave !== chave) throw new Error('Failed to fetch')
+        lidos.set(chave, d)
+        if (vivo) { setLido(d); setErro(null) }
+      })
+      .catch((e) => vivo && setErro(erroTexto(e)))
     return () => { vivo = false }
-  }, [data, ids, versao, tick])
+  }, [chave, versao, tick])
+
+  const { refeicoes, planos, metasDia, treinos, checagens, dietas, metas } = dia ?? VAZIO
+  const comp = useMemo(() => new Map(dia?.comp ?? []), [dia])
 
   useEffect(() => {
     supabase
@@ -213,10 +217,10 @@ export default function Hoje({ ctx, versao, onRegistrar }: { ctx: Contexto; vers
   }
 
   const eu = ctx.eu
-  const falta = eu && !carregando && !erro ? [
+  const falta = eu && dia && !erro ? [
     !treinos.some((t) => t.pessoa_id === eu.id) && 'treino',
     !dietas.some((d) => d.pessoa_id === eu.id && d.dias.length) && !planos.some((p) => p.pessoa_id === eu.id) && 'dieta',
-    !temPesagem && 'pesagem e alarmes',
+    !temPesagem && 'alarmes',
   ].filter((x): x is string => !!x) : []
 
   return (
@@ -245,9 +249,9 @@ export default function Hoje({ ctx, versao, onRegistrar }: { ctx: Contexto; vers
       {ehHoje && !falta.length && avisos === 'desligado' && (
         <p className="aviso-caixa">Os alarmes estão desligados neste aparelho. <button type="button" className="link inline" onClick={() => ctx.irPara('alarmes')}>Ligar</button></p>
       )}
-      {carregando && !refeicoes.length && <p className="dica">Carregando…</p>}
+      {!dia && !erro && <p className="dica">Carregando…</p>}
 
-      <section className="cartao familia-hoje">
+      {dia && <section className="cartao familia-hoje">
         <h2>Meta do dia</h2>
         <div className="pessoas-hoje">
           {ctx.pessoas.map((p) => {
@@ -273,11 +277,11 @@ export default function Hoje({ ctx, versao, onRegistrar }: { ctx: Contexto; vers
             )
           })}
         </div>
-        <p className="dica">Cada um contra a própria meta. Toque na pessoa para registrar o dia dela.</p>
-      </section>
+        {ctx.pessoas.length > 1 && <p className="dica">Cada um contra a própria meta. Toque na pessoa para registrar o dia dela.</p>}
+      </section>}
       <CartaoInstalar dispensavel />
 
-      {pessoaSel && (() => {
+      {dia && pessoaSel && (() => {
         const p = pessoaSel
         const { minhas, tot, md, m, planoDia } = diaDe(p)
         const kcalRegistrada = new Map(minhas.map((r) => [r.id, somar(r.item_refeicao, comp).energia ?? 0]))
@@ -372,7 +376,7 @@ export default function Hoje({ ctx, versao, onRegistrar }: { ctx: Contexto; vers
         )
       })()}
 
-      <button className="primario flutuante" onClick={onRegistrar}>＋ Registrar refeição</button>
+      <button className={'primario' + (ctx.sessaoAtiva ? '' : ' flutuante')} onClick={onRegistrar}>＋ Registrar refeição</button>
     </div>
   )
 }

@@ -346,30 +346,40 @@ export function buscarAlimentos(lista: AlimentoResumo[], termo: string, limite =
     .slice(0, limite)
 }
 
-const cacheComposicao = new Map<string, Composicao>()
+const cacheComposicao = new Map<string, Promise<Composicao>>()
 
+/** Nutrientes por 100 g de cada alimento. Fica em memória; um pedido em andamento é dividido por quem pedir o mesmo. */
 export async function carregarComposicao(ids: string[]): Promise<Map<string, Composicao>> {
   const faltam = [...new Set(ids.filter((id) => !cacheComposicao.has(id)))]
   if (faltam.length) {
-    for (const id of faltam) cacheComposicao.set(id, {})
-    // Cada alimento tem ~25 nutrientes e o PostgREST devolve no máximo 1000 linhas por chamada:
-    // 66 receitas já passam disso. Paginamos em ordem fixa até vir uma página incompleta.
-    for (let de = 0; ; de += 1000) {
-      const { data, error } = await supabase
-        .from('alimento_nutriente')
-        .select('alimento_id, valor_por_100g, nutriente:nutriente_id(codigo)')
-        .in('alimento_id', faltam)
-        .order('alimento_id')
-        .order('nutriente_id')
-        .range(de, de + 999)
-      if (error) throw error
-      for (const linha of data as unknown as { alimento_id: string; valor_por_100g: number; nutriente: { codigo: string } }[]) {
-        cacheComposicao.get(linha.alimento_id)![linha.nutriente.codigo] = Number(linha.valor_por_100g)
-      }
-      if (data.length < 1000) break
-    }
+    const lote = buscarComposicao(faltam)
+    for (const id of faltam) cacheComposicao.set(id, lote.then((m) => m.get(id)!))
+    // Sem internet no meio: esquece, para a próxima leitura tentar de novo em vez de ficar com zero.
+    lote.catch(() => faltam.forEach((id) => cacheComposicao.delete(id)))
   }
-  return new Map(ids.map((id) => [id, cacheComposicao.get(id)!]))
+  const unicos = [...new Set(ids)]
+  const valores = await Promise.all(unicos.map((id) => cacheComposicao.get(id)!))
+  return new Map(unicos.map((id, i) => [id, valores[i]]))
+}
+
+async function buscarComposicao(ids: string[]): Promise<Map<string, Composicao>> {
+  const m = new Map<string, Composicao>(ids.map((id) => [id, {}]))
+  // Cada alimento tem ~25 nutrientes e o PostgREST devolve no máximo 1000 linhas por chamada:
+  // 66 receitas já passam disso. Paginamos em ordem fixa até vir uma página incompleta.
+  for (let de = 0; ; de += 1000) {
+    const { data, error } = await supabase
+      .from('alimento_nutriente')
+      .select('alimento_id, valor_por_100g, nutriente:nutriente_id(codigo)')
+      .in('alimento_id', ids)
+      .order('alimento_id')
+      .order('nutriente_id')
+      .range(de, de + 999)
+    if (error) throw error
+    for (const linha of data as unknown as { alimento_id: string; valor_por_100g: number; nutriente: { codigo: string } }[]) {
+      m.get(linha.alimento_id)![linha.nutriente.codigo] = Number(linha.valor_por_100g)
+    }
+    if (data.length < 1000) return m
+  }
 }
 
 export function esquecerComposicao(id: string) {

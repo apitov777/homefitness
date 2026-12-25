@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import type { Contexto } from '../App'
 import { carregarSuplementos, descreverDose, type Suplemento } from '../alarmes'
 import { erroTexto, fmt, type Meta, type Pessoa } from '../dados'
-import { apagarAgua, carregarAgua, carregarTomados, dosesDoDia, marcarTomado, registrarAgua, type Copo, type Tomado } from '../dia'
+import { apagarAgua, carregarAgua, carregarTomados, dosesDoDia, marcarTomado, registrarAgua, type Copo, type Dose, type Tomado } from '../dia'
+import { comCopia } from '../local'
 import { carregarMedidas, metaRefeita, type Medida } from '../peso'
 import { diaDaSemana, nomeTreino, type MetaDia, type Treino } from '../semana'
 import { apagarSessao, carregarSessoes, marcarTreino, type Sessao } from '../treino'
@@ -12,15 +13,23 @@ import { PesagemRapida } from './Peso'
 
 const COPOS = [200, 300, 500]
 
+interface Leitura { chave: string; medidas: Medida[]; sessoes: Sessao[]; copos: Copo[]; suplementos: Suplemento[]; tomados: Tomado[] }
+const lidas = new Map<string, Leitura>()
+
+async function lerChecklist(pessoaId: string, data: string): Promise<Leitura> {
+  const [medidas, sessoes, copos, suplementos] = await Promise.all([
+    carregarMedidas(pessoaId), carregarSessoes([pessoaId], data, data), carregarAgua(pessoaId, data), carregarSuplementos([pessoaId], data),
+  ])
+  return { chave: pessoaId + data, medidas, sessoes, copos, suplementos, tomados: await carregarTomados(suplementos.map((x) => x.id), data) }
+}
+
 /** O dia além da comida: peso, treino, água e suplementos, cada um com um toque. */
 export default function ChecklistDia({ ctx, pessoa, data, ehHoje, treinos, meta, metaDia, versao }: {
   ctx: Contexto; pessoa: Pessoa; data: string; ehHoje: boolean; treinos: Treino[]; meta: Meta | undefined; metaDia: MetaDia | undefined; versao: number
 }) {
-  const [medidas, setMedidas] = useState<Medida[] | null>(null)
-  const [sessoes, setSessoes] = useState<Sessao[]>([])
-  const [copos, setCopos] = useState<Copo[]>([])
-  const [suplementos, setSuplementos] = useState<Suplemento[]>([])
-  const [tomados, setTomados] = useState<Tomado[]>([])
+  const chave = pessoa.id + data
+  const [lido, setLido] = useState<Leitura | null>(null)
+  const l = lido?.chave === chave ? lido : lidas.get(chave) ?? null
   const [pesando, setPesando] = useState(false)
   const [outroCopo, setOutroCopo] = useState(false)
   const [ml, setMl] = useState('')
@@ -30,18 +39,15 @@ export default function ChecklistDia({ ctx, pessoa, data, ehHoje, treinos, meta,
 
   useEffect(() => {
     let vivo = true
-    ;(async () => {
-      try {
-        const [ms, ss, ag, sup] = await Promise.all([
-          carregarMedidas(pessoa.id), carregarSessoes([pessoa.id], data, data), carregarAgua(pessoa.id, data), carregarSuplementos([pessoa.id], data),
-        ])
-        const tom = await carregarTomados(sup.map((x) => x.id), data)
-        if (!vivo) return
-        setMedidas(ms); setSessoes(ss); setCopos(ag); setSuplementos(sup); setTomados(tom); setErro(null)
-      } catch (e) {
-        if (vivo) setErro(erroTexto(e))
-      }
-    })()
+    const ler = () => lerChecklist(pessoa.id, data)
+    ;(ehHoje ? comCopia('checklist.' + pessoa.id, ler) : ler())
+      .then((x) => {
+        // Sem internet e com a cópia de outro dia: não serve para este.
+        if (x.chave !== chave) throw new Error('Failed to fetch')
+        lidas.set(chave, x)
+        if (vivo) { setLido(x); setErro(null) }
+      })
+      .catch((e) => vivo && setErro(erroTexto(e)))
     return () => { vivo = false }
   }, [pessoa.id, data, versao, tick])
 
@@ -54,12 +60,14 @@ export default function ChecklistDia({ ctx, pessoa, data, ehHoje, treinos, meta,
       else setTick((t) => t + 1)
     } catch (e) {
       setErro(erroTexto(e))
+      setLido(lidas.get(chave) ?? null)
     }
     setOcupado(false)
   }
 
-  if (!medidas) return erro ? <p className="erro">{erro}</p> : <section className="cartao checklist-dia"><p className="dica">Carregando…</p></section>
+  if (!l) return erro ? <p className="erro">{erro}</p> : <section className="cartao checklist-dia"><p className="dica">Carregando…</p></section>
 
+  const { medidas, sessoes, copos, suplementos, tomados } = l
   const deHoje = medidas.find((m) => m.data === data && m.peso_kg != null)
   const ultimo = [...medidas].reverse().find((m) => m.peso_kg != null && m.data <= data)
   const bebido = copos.reduce((s, c) => s + c.ml, 0)
@@ -69,6 +77,11 @@ export default function ChecklistDia({ ctx, pessoa, data, ehHoje, treinos, meta,
   const extras = sessoes.filter((s) => s.status === 'feito' && !doDia.some((t) => t.id === s.treino_plano_id))
   const ativa = ctx.sessaoAtiva?.pessoaId === pessoa.id ? ctx.sessaoAtiva : null
   const vencida = ehHoje && metaRefeita(pessoa, medidas, meta)
+  /** Marca na hora e grava em seguida; se falhar, volta ao que está gravado. */
+  function tomar(d: Dose, sim: boolean) {
+    setLido({ ...l!, tomados: sim ? [...tomados, { suplemento_id: d.suplemento.id, hora: d.hora }] : tomados.filter((t) => t.suplemento_id !== d.suplemento.id || t.hora !== d.hora) })
+    agir(() => marcarTomado(d.suplemento.id, data, d.hora, sim))
+  }
   const beber = (q: number) => agir(async () => { await registrarAgua(pessoa.id, data, q); setOutroCopo(false); setMl('') })
 
   return (
@@ -126,7 +139,7 @@ export default function ChecklistDia({ ctx, pessoa, data, ehHoje, treinos, meta,
           <label key={chave} className={'item-dia dose' + (d.tomada ? ' feito' : '')}>
             <Icone nome="comprimido" tamanho={22} />
             <span className="item-texto"><strong>{d.suplemento.nome}</strong><small>{[d.suplemento.horas.length ? d.hora : null, descreverDose(d.suplemento)].filter(Boolean).join(' · ') || 'uma vez no dia'}</small></span>
-            <input type="checkbox" checked={d.tomada} disabled={ocupado} aria-label={`Tomei ${d.suplemento.nome}`} onChange={(e) => agir(() => marcarTomado(d.suplemento.id, data, d.hora, e.target.checked))} />
+            <input type="checkbox" checked={d.tomada} disabled={ocupado} aria-label={`Tomei ${d.suplemento.nome}`} onChange={(e) => tomar(d, e.target.checked)} />
           </label>
         )
       })}

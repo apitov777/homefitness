@@ -458,12 +458,12 @@ button.coracao.ativa { color: var(--alerta); }
 .pessoa-hoje.ativa { border-color: var(--verde); box-shadow: inset 0 0 0 1px var(--verde); background: var(--cartao); }
 .pessoa-hoje strong { font-size: 0.95rem; margin-top: 2px; }
 .pessoa-hoje small { font-size: 0.78rem; color: var(--suave); }
-.pessoa-hoje small.falta, .pessoa-hoje small.passou { color: var(--alerta); font-weight: 600; }
+.pessoa-hoje small.passou { color: var(--alerta); font-weight: 600; }
 .pessoa-hoje small.na-meta { color: var(--verde); font-weight: 600; }
-.anel-dia { width: 84px; height: 84px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
-.anel-dia > span { width: 64px; height: 64px; border-radius: 50%; background: var(--cartao); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; }
+.anel-dia { width: 92px; height: 92px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.anel-dia > span { width: 74px; height: 74px; border-radius: 50%; background: var(--cartao); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; }
 .anel-dia b { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
-.anel-dia small { font-size: 0.58rem; color: var(--suave); }
+.anel-dia small { font-size: 0.6rem; color: var(--suave); }
 .familia-hoje > .dica { margin: 8px 0 0; }
 .checklist li.trocada .refeicao-topo strong { color: var(--azul); }
 .checklist .itens .link { padding: 0; font-size: 0.85rem; }
@@ -656,6 +656,8 @@ label > small { color: var(--suave); font-size: 0.78rem; }
 .grafico-dica small { color: var(--suave); white-space: nowrap; }
 
 /* Dieta montada pelo app */
+.acordeao summary .em-duas { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.acordeao summary .em-duas small { flex: none; text-align: left; white-space: normal; }
 .horarios { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 0 10px; margin-bottom: 8px; }
 .prato { padding: 8px 0; }
 .prato + .prato { border-top: 1px solid var(--linha); }
@@ -714,3 +716,18 @@ label > small { color: var(--suave); font-size: 0.78rem; }
 .copos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 0 10px; }
 .copos button { padding: 9px 2px; font-size: 0.86rem; }
 .recuo { margin: 0 0 8px 34px; }
+
+/* Plano do dia: só a refeição da vez aberta, com as opções pelo nome do prato */
+.abre-refeicao { width: 100%; border: none; background: none; border-radius: 0; padding: 0; text-align: left; }
+.abre-refeicao:disabled { opacity: 1; cursor: default; }
+.checklist li.pulada .abre-refeicao { opacity: 0.6; }
+.checklist .resumo-prato { margin: 4px 0 0; }
+.opcoes-lista { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 2px; }
+.opcoes-lista button { display: flex; align-items: flex-start; gap: 10px; text-align: left; padding: 9px 11px; background: var(--fundo); }
+.opcoes-lista button.ativa { background: var(--verde-claro); border-color: var(--verde); }
+.opcoes-lista b { color: var(--suave); }
+.opcoes-lista .ativa b { color: var(--verde); }
+.opcoes-lista button > span:nth-of-type(1) { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.opcoes-lista strong { font-weight: 600; font-size: 0.92rem; }
+.opcoes-lista small { color: var(--suave); font-size: 0.82rem; line-height: 1.35; }
+.opcoes-lista .kcal { color: var(--suave); font-size: 0.86rem; font-variant-numeric: tabular-nums; }

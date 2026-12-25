@@ -474,7 +474,7 @@ const DIAS_TREINO: Record<string, { nome: string; vagas: Vaga[] }> = {
   corpo_a: { nome: 'Corpo todo 1', vagas: ['agachar', 'supino', 'remada', 'stiff', 'ombro', 'core', 'triceps', 'panturrilha'] },
   corpo_b: { nome: 'Corpo todo 2', vagas: ['agachar', 'puxada', 'inclinado', 'flexora', 'lateral', 'biceps', 'core', 'gluteo'] },
   corpo_c: { nome: 'Corpo todo 3', vagas: ['supino', 'remada', 'quadriceps', 'gluteo', 'ombro_tras', 'panturrilha', 'triceps', 'biceps'] },
-  superior: { nome: 'Superiores', vagas: ['supino', 'puxada', 'ombro', 'remada', 'triceps', 'biceps', 'lateral', 'peito_iso'] },
+  superior: { nome: 'Superiores', vagas: ['supino', 'puxada', 'ombro', 'remada', 'peito_iso', 'triceps', 'biceps', 'lateral'] },
   inferior: { nome: 'Inferiores', vagas: ['agachar', 'stiff', 'quadriceps', 'flexora', 'panturrilha', 'core', 'gluteo'] },
   empurrar: { nome: 'Peito, ombro e tríceps', vagas: ['supino', 'inclinado', 'ombro', 'lateral', 'triceps', 'peito_iso'] },
   puxar: { nome: 'Costas e bíceps', vagas: ['puxada', 'remada', 'ombro_tras', 'biceps', 'core'] },

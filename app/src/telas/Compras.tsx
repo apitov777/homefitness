@@ -1,3 +1,4 @@
+import { nomeDoPrato } from '../cardapio'
 import { useCallback, useEffect, useState } from 'react'
 import type { Contexto } from '../App'
 import { compartilhar } from '../plataforma'
@@ -173,6 +174,7 @@ export default function Compras({ ctx }: { ctx: Contexto }) {
     )
   }
 
+  const trocadas = comOpcoes.filter(({ plano }) => escolhas[plano.id]).length
   return (
     <div className="tela compras">
       <h1>Compra da semana</h1>
@@ -211,7 +213,7 @@ export default function Compras({ ctx }: { ctx: Contexto }) {
       {dados && semDieta.length > 0 && (
         <p className="dica aviso-compra">
           {semDieta.map((p) => p.nome).join(' e ')} não {semDieta.length > 1 ? 'têm' : 'tem'} nenhuma refeição no plano nessa semana.
-          Marque os dias de uma dieta em Plano › Dietas para entrar na lista.
+          Marque os dias de uma dieta em Dieta › Dietas para entrar na lista.
         </p>
       )}
 
@@ -229,8 +231,8 @@ export default function Compras({ ctx }: { ctx: Contexto }) {
       {msg && <p className="ok">{msg}</p>}
 
       {comOpcoes.length > 0 && (
-        <section className="cartao">
-          <h2>Que opção vai fazer?</h2>
+        <details className="acordeao cartao-acordeao">
+          <summary>Que opção vai fazer?<small>{trocadas ? `${trocadas} ${trocadas === 1 ? 'trocada' : 'trocadas'}` : 'opção A em todas'}</small></summary>
           <p className="dica">A lista conta a opção A de cada refeição. Se for fazer outra na semana, troque aqui (vale para os dois celulares).</p>
           <ul className="refeicoes">
             {comOpcoes.map(({ plano, dias }) => {
@@ -243,7 +245,7 @@ export default function Compras({ ctx }: { ctx: Contexto }) {
                     <span className="kcal">{dias === 7 ? descreverDias(plano.dias) : `${dias} ${dias === 1 ? 'dia' : 'dias'}`}</span>
                   </div>
                   <div className="chips opcoes">
-                    <button className={!atual ? 'ativa' : ''} onClick={() => escolher(plano.id, null)}>A</button>
+                    <button className={!atual ? 'ativa' : ''} onClick={() => escolher(plano.id, null)}>{['A', nomeDoPrato(plano.plano_item.map((i) => i.alimento.nome))].filter(Boolean).join(' · ')}</button>
                     {plano.plano_opcao.map((o) => (
                       <button key={o.id} className={atual === o.id ? 'ativa' : ''} onClick={() => escolher(plano.id, o.id)}>
                         {letraOpcao(o.ordem)}{o.nome ? ` · ${o.nome}` : ''}
@@ -254,7 +256,7 @@ export default function Compras({ ctx }: { ctx: Contexto }) {
               )
             })}
           </ul>
-        </section>
+        </details>
       )}
 
       {c && (

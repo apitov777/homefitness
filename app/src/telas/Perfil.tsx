@@ -36,8 +36,8 @@ function DadosPessoa({ ctx, p }: { ctx: Contexto; p: Pessoa }) {
     ;(async () => {
       const corpo = await ultimosDoCorpo(p.id)
       setAntes(corpo)
-      setPeso(corpo.peso_kg?.toString() ?? '')
-      setGordura(corpo.gordura_pct?.toString() ?? '')
+      setPeso(corpo.peso_kg != null ? fmt(corpo.peso_kg, 1) : '')
+      setGordura(corpo.gordura_pct != null ? fmt(corpo.gordura_pct, 1) : '')
       setMeta((await carregarMetasVigentes([p.id]))[p.id] ?? null)
     })()
   }, [p.id])

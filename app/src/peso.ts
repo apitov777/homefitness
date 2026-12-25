@@ -76,16 +76,23 @@ export function tendencia(medidas: Pick<Medida, 'data' | 'peso_kg'>[]): PontoPes
 
 export interface Ritmo { kgSemana: number; pesagens: number; dias: number }
 
-/** Inclinação da reta que melhor passa pelas pesagens das últimas 4 semanas. Precisa de 4 pesagens em pelo menos 10 dias. */
+const mediana = (xs: number[]) => {
+  const o = [...xs].sort((a, b) => a - b)
+  const m = o.length >> 1
+  return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2
+}
+
+/**
+ * Ritmo das últimas 4 semanas: a mediana das inclinações entre todos os pares de pesagens (Theil–Sen). Um dia fora da
+ * curva, depois de um churrasco, não muda o resultado. Precisa de 4 pesagens em pelo menos 10 dias.
+ */
 export function ritmo(medidas: Pick<Medida, 'data' | 'peso_kg'>[], hoje: string): Ritmo | null {
   const de = somarDias(hoje, -27)
   const ps = medidas.filter((m) => m.peso_kg != null && m.data >= de && m.data <= hoje).map((m) => ({ x: diasDesde(m.data, de), y: m.peso_kg as number }))
   if (ps.length < 4) return null
   const dias = ps[ps.length - 1].x - ps[0].x
   if (dias < 10) return null
-  const mx = ps.reduce((s, p) => s + p.x, 0) / ps.length
-  const my = ps.reduce((s, p) => s + p.y, 0) / ps.length
-  const incl = ps.reduce((s, p) => s + (p.x - mx) * (p.y - my), 0) / ps.reduce((s, p) => s + (p.x - mx) ** 2, 0)
+  const incl = mediana(ps.flatMap((p, i) => ps.slice(i + 1).map((q) => (q.y - p.y) / (q.x - p.x))))
   return { kgSemana: incl * 7, pesagens: ps.length, dias }
 }
 

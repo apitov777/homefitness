@@ -179,7 +179,7 @@ export default function Alarmes({ ctx, onVoltar }: { ctx: Contexto; onVoltar: ()
               <Linha
                 key={s.id} icone="comprimido" titulo={`${s.nome}${descreverDose(s) ? ` ${descreverDose(s)}` : ''}`} ligada={s.avisar && s.horas.length > 0} ocupado={ocupado}
                 detalhe={s.horas.length ? `${listaHoras(s.horas)} · ${descreverDias(s.dias)}` : 'sem horário'}
-                onAbrir={() => setEditando({ tipo: 'suplemento', s })}
+                onAbrir={() => setEditando({ tipo: 'suplemento', s: s.horas.length ? s : { ...s, horas: ['08:00'] } })}
                 onMudar={(avisar) => (avisar && !s.horas.length ? setEditando({ tipo: 'suplemento', s: { ...s, horas: ['08:00'], avisar } }) : agir(() => salvarSuplemento({ ...s, avisar })))}
               />
             ))}

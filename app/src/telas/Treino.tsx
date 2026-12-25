@@ -361,6 +361,7 @@ function Evolucao({ pessoa, hoje, sessoes, peso, onMudou, versao }: { pessoa: Pe
   const [pontos, setPontos] = useState<PontoEvolucao[]>([])
   const [grupos, setGrupos] = useState<Map<Grupo, number>>(new Map())
   const [estimada, setEstimada] = useState(false)
+  const [quantos, setQuantos] = useState(8)
   const [erro, setErro] = useState<string | null>(null)
   const ex = exs?.find((e) => e.id === sel)
 
@@ -424,7 +425,8 @@ function Evolucao({ pessoa, hoje, sessoes, peso, onMudou, versao }: { pessoa: Pe
       <section className="cartao">
         <h2>Últimos treinos</h2>
         {!feitas.length && <p className="dica">Nenhum treino nas últimas 12 semanas.</p>}
-        {feitas.slice(0, 30).map((s) => <LinhaSessao key={s.id} s={s} peso={peso} onMudou={onMudou} />)}
+        {feitas.slice(0, quantos).map((s) => <LinhaSessao key={s.id} s={s} peso={peso} onMudou={onMudou} />)}
+        {feitas.length > quantos && <button type="button" className="link" onClick={() => setQuantos(quantos + 20)}>Ver mais</button>}
       </section>
     </>
   )

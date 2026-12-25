@@ -152,7 +152,7 @@ export function PreviaDietas({ d, pessoas }: { d: ReturnType<typeof useDietas>; 
             </p>
             {x.refeicoes.map((r) => (
               <details key={r.tipo} className="acordeao">
-                <summary>{nomeTipo(r.tipo)}<small>{r.opcoes[0]?.prato ?? 'sem prato'}</small></summary>
+                <summary><span className="em-duas">{nomeTipo(r.tipo)}<small>{r.opcoes.map((o) => o.prato).join(' · ') || 'sem prato'}</small></span></summary>
                 <div className="corpo">
                   {r.opcoes.map((o, i) => (
                     <div key={o.prato} className="prato">

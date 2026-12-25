@@ -71,9 +71,9 @@ export default function Cadastro({ ctx, p, onFim }: { ctx: Contexto; p: Pessoa; 
         supabase.from('suplemento_uso').select('id, nome, dose, unidade').eq('pessoa_id', p.id).is('fim', null).order('created_at'),
       ])
       setAntes(corpo)
-      setPeso(corpo.peso_kg?.toString() ?? '')
-      setGordura(corpo.gordura_pct?.toString() ?? '')
-      setCintura(corpo.cintura_cm?.toString() ?? '')
+      setPeso(corpo.peso_kg != null ? fmt(corpo.peso_kg, 1) : '')
+      setGordura(corpo.gordura_pct != null ? fmt(corpo.gordura_pct, 1) : '')
+      setCintura(corpo.cintura_cm != null ? fmt(corpo.cintura_cm, 1) : '')
       setSuplementos((sup ?? []).map((s) => ({ id: s.id, nome: s.nome, dose: s.dose?.toString() ?? '', unidade: s.unidade ?? 'mg' })))
     })()
   }, [p.id])

@@ -113,6 +113,19 @@ const PROIBE: Record<string, Contem[]> = {
 /** Palavras escritas à mão no cadastro que valem por um grupo inteiro. */
 const PALAVRAS: Record<string, Contem> = { peixe: 'peixe', leite: 'leite', laticinio: 'leite', castanha: 'oleaginosas', nozes: 'oleaginosas', trigo: 'gluten', porco: 'carne_vermelha', boi: 'carne_vermelha', bovina: 'carne_vermelha', frango: 'carne' }
 
+/**
+ * O nome do prato pelos ingredientes: tem todos os obrigatórios e nada de fora. Serve para a opção A, que no banco
+ * não tem nome. Mingau e vitamina levam as mesmas coisas; quem desempata é a ordem em que os itens foram gravados.
+ */
+export function nomeDoPrato(nomes: string[]): string | null {
+  const servem = PRATOS.filter((p) => p.partes.every((x) => x.opcional || x.op.some((n) => nomes.includes(n))) && nomes.every((n) => p.partes.some((x) => x.op.includes(n))))
+  const naOrdem = servem.find((p) => {
+    const lugar = nomes.map((n) => p.partes.findIndex((x) => x.op.includes(n)))
+    return lugar.every((l, i) => i === 0 || l > lugar[i - 1])
+  })
+  return (naOrdem ?? servem[0])?.nome ?? null
+}
+
 /** Todos os alimentos que os pratos usam. */
 export const ALIMENTOS_USADOS = [...new Set(PRATOS.flatMap((p) => p.partes.flatMap((x) => x.op)))]
 

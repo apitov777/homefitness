@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { fmt, somarDias } from '../dados'
 import { diasDesde, marcasRedondas, metaCabe } from '../grafico'
 
@@ -27,17 +27,17 @@ export default function Grafico({ pontos, unidade, casas = 1, nomeLinha, nomeBru
   folga?: number
   descricao: string
 }) {
-  const caixa = useRef<HTMLDivElement>(null)
+  // Estado em vez de ref: a caixa só existe quando chegam os pontos, e é aí que a medida da largura começa.
+  const [caixa, setCaixa] = useState<HTMLDivElement | null>(null)
   const [largura, setLargura] = useState(0)
   const [sel, setSel] = useState<number | null>(null)
 
   useEffect(() => {
-    const el = caixa.current
-    if (!el) return
+    if (!caixa) return
     const ro = new ResizeObserver(([x]) => setLargura(Math.round(x.contentRect.width)))
-    ro.observe(el)
+    ro.observe(caixa)
     return () => ro.disconnect()
-  }, [])
+  }, [caixa])
   useEffect(() => setSel(null), [pontos])
 
   if (!pontos.length) return null
@@ -70,7 +70,7 @@ export default function Grafico({ pontos, unidade, casas = 1, nomeLinha, nomeBru
   const p = sel != null ? pontos[sel] : null
 
   function maisPerto(clientX: number) {
-    const r = caixa.current!.getBoundingClientRect()
+    const r = caixa!.getBoundingClientRect()
     const alvo = clientX - r.left
     let melhor = 0
     pontos.forEach((q, i) => { if (Math.abs(x(q.data) - alvo) < Math.abs(x(pontos[melhor].data) - alvo)) melhor = i })
@@ -86,7 +86,7 @@ export default function Grafico({ pontos, unidade, casas = 1, nomeLinha, nomeBru
         </p>
       )}
       <div
-        ref={caixa}
+        ref={setCaixa}
         className="grafico-area"
         style={{ height: ALTURA }}
         tabIndex={0}

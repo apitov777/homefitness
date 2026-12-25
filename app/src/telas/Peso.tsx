@@ -71,7 +71,7 @@ export function PesagemRapida({ pessoa, ultimo, data, onSalvo, compacta }: {
     const p = lerNumero(valor)
     if (p < 30 || p > 350) return setErro('Informe um peso entre 30 e 350 kg.')
     // Dedo errado muda a média da semana inteira: confere quando o salto é grande.
-    if (ultimo && Math.abs(p - ultimo) > Math.max(4, ultimo * 0.05) && !confirm(`${fmt(p, 1)} kg está ${fmt(Math.abs(p - ultimo), 1)} kg ${p > ultimo ? 'acima' : 'abaixo'} da última pesagem. Está certo?`)) return
+    if (ultimo && Math.abs(p - ultimo) > Math.max(3, ultimo * 0.03) && !confirm(`${fmt(p, 1)} kg está ${fmt(Math.abs(p - ultimo), 1)} kg ${p > ultimo ? 'acima' : 'abaixo'} da última pesagem. Está certo?`)) return
     setSalvando(true)
     setErro(null)
     try {
@@ -382,16 +382,19 @@ function FormMedidas({ pessoa, medidas, hoje, onFim }: { pessoa: Pessoa; medidas
 function ParteSemana({ pessoa, meta, hoje, versao }: { pessoa: Pessoa; meta: Meta | undefined; hoje: string; versao: number }) {
   const [de, setDe] = useState(inicioSemana(hoje))
   const [r, setR] = useState<Resumo | null>(null)
+  const [fechados, setFechados] = useState<Resumo | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const ate = somarDias(de, 6)
   const atual = de === inicioSemana(hoje)
 
   useEffect(() => {
     let vivo = true
-    // Na semana em andamento, só conta até hoje.
-    carregarResumo(pessoa.id, de, ate).then((x) => { if (vivo) { setR(x); setErro(null) } }).catch((e) => vivo && setErro(erroTexto(e)))
+    // O conselho olha só os dias já fechados: às 10 da manhã, faltar proteína é normal.
+    Promise.all([carregarResumo(pessoa.id, de, ate), atual && de < hoje ? carregarResumo(pessoa.id, de, somarDias(hoje, -1)) : null])
+      .then(([x, y]) => { if (vivo) { setR(x); setFechados(atual ? y : x); setErro(null) } })
+      .catch((e) => vivo && setErro(erroTexto(e)))
     return () => { vivo = false }
-  }, [pessoa.id, de, ate, versao])
+  }, [pessoa.id, de, ate, versao, atual, hoje])
 
   const dias = atual ? Math.min(7, Math.round((Date.parse(hoje) - Date.parse(de)) / 86400000) + 1) : 7
   const difPeso = r?.peso_medio != null && r.peso_medio_anterior != null ? r.peso_medio - r.peso_medio_anterior : null
@@ -419,7 +422,7 @@ function ParteSemana({ pessoa, meta, hoje, versao }: { pessoa: Pessoa; meta: Met
           <ul className="relatorio">
             {linhas.map((l) => <li key={l.nome} className={l.bom ? 'bom' : ''}><span>{l.nome}</span><strong>{l.valor}{l.bom && <span className="so-leitor"> (no alvo)</span>}</strong></li>)}
           </ul>
-          <p className="dica">{proximoPasso(r, dias)}</p>
+          <p className="dica">{proximoPasso(fechados, atual ? dias - 1 : 7)}</p>
         </section>
       )}
     </>
@@ -427,7 +430,8 @@ function ParteSemana({ pessoa, meta, hoje, versao }: { pessoa: Pessoa; meta: Met
 }
 
 /** Uma coisa só para melhorar, na ordem em que faz mais diferença. */
-export function proximoPasso(r: Resumo, dias: number): string {
+export function proximoPasso(r: Resumo | null, dias: number): string {
+  if (!r || dias < 2) return 'A semana está começando. Registre as refeições e marque o treino: o conselho aparece com 2 dias fechados.'
   if (r.dias_registrados < Math.ceil(dias * 0.7)) return 'Comece por registrar todos os dias: sem isso, os outros números enganam.'
   if (r.pesagens < 2 && dias >= 5) return 'Pese pelo menos 2 vezes na semana para a média valer.'
   if (r.proteina_media && r.proteina_meta && r.proteina_media < r.proteina_meta * 0.85) return `Suba a proteína: faltaram ${fmt(r.proteina_meta - r.proteina_media)} g por dia. Um pouco mais de frango, ovo, peixe, iogurte ou feijão em cada refeição resolve.`

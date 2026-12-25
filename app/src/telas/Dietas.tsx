@@ -315,7 +315,7 @@ function EditorDieta({ pessoa, original, refeicoesOriginais, metaKcal, onFim }: 
   )
 }
 
-/** Plano › Dietas: as dietas da pessoa, em que dias valem e como fecham contra a meta desses dias. */
+/** Dieta › Dietas: as dietas da pessoa, em que dias valem e como fecham contra a meta desses dias. */
 export default function Dietas({ ctx, sel, onMontar }: { ctx: Contexto; sel: string; onMontar: () => void }) {
   const [dietas, setDietas] = useState<Dieta[] | null>(null)
   const [refeicoes, setRefeicoes] = useState<Map<string, PlanoRefeicao[]>>(new Map())
