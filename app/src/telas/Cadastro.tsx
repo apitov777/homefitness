@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Contexto } from '../App'
 import { supabase } from '../supabase'
 import { calcular, idadeEm, type Atividade, type Objetivo, type Sexo } from '../calc'
+import { salvarMedida, ultimosDoCorpo } from '../peso'
 import { carregarMetasVigentes, erroTexto, fmt, hojeISO, salvarMeta, type Pessoa } from '../dados'
 
 const ATIVIDADES: { valor: Atividade; nome: string; desc: string }[] = [
@@ -59,21 +60,20 @@ export default function Cadastro({ ctx, p, onFim }: { ctx: Contexto; p: Pessoa; 
   const [suplementos, setSuplementos] = useState<Suplemento[]>([])
   const [removidos, setRemovidos] = useState<string[]>([])
   const [compartilha, setCompartilha] = useState(p.compartilha_exames)
+  const [antes, setAntes] = useState<Awaited<ReturnType<typeof ultimosDoCorpo>> | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
 
   useEffect(() => {
     ;(async () => {
-      const [{ data: med }, { data: sup }] = await Promise.all([
-        supabase.from('medida_corporal').select('peso_kg, gordura_pct, cintura_cm').eq('pessoa_id', p.id)
-          .order('data', { ascending: false }).limit(1),
+      const [corpo, { data: sup }] = await Promise.all([
+        ultimosDoCorpo(p.id),
         supabase.from('suplemento_uso').select('id, nome, dose, unidade').eq('pessoa_id', p.id).is('fim', null).order('created_at'),
       ])
-      if (med?.[0]) {
-        setPeso(med[0].peso_kg?.toString() ?? '')
-        setGordura(med[0].gordura_pct?.toString() ?? '')
-        setCintura(med[0].cintura_cm?.toString() ?? '')
-      }
+      setAntes(corpo)
+      setPeso(corpo.peso_kg?.toString() ?? '')
+      setGordura(corpo.gordura_pct?.toString() ?? '')
+      setCintura(corpo.cintura_cm?.toString() ?? '')
       setSuplementos((sup ?? []).map((s) => ({ id: s.id, nome: s.nome, dose: s.dose?.toString() ?? '', unidade: s.unidade ?? 'mg' })))
     })()
   }, [p.id])
@@ -122,14 +122,11 @@ export default function Cadastro({ ctx, p, onFim }: { ctx: Contexto; p: Pessoa; 
       case 'Corpo': {
         const { error } = await supabase.from('pessoa').update({ altura_cm: n(altura) }).eq('id', p.id)
         if (error) throw error
-        const { error: e2 } = await supabase.from('medida_corporal').upsert(
-          {
-            pessoa_id: p.id, data: hojeISO(), peso_kg: n(peso),
-            gordura_pct: n(gordura) > 0 ? n(gordura) : null, cintura_cm: n(cintura) > 0 ? n(cintura) : null,
-          },
-          { onConflict: 'pessoa_id,data' },
-        )
-        if (e2) throw e2
+        // Só o que mudou vira medida de hoje: refazer o cadastro com o peso antigo na tela não é uma pesagem.
+        const novos = { peso_kg: n(peso), gordura_pct: n(gordura) > 0 ? n(gordura) : null, cintura_cm: n(cintura) > 0 ? n(cintura) : null }
+        const mudou = Object.fromEntries(Object.entries(novos).filter(([k, v]) => v != null && v !== antes?.[k as keyof typeof novos]))
+        if (Object.keys(mudou).length) await salvarMedida(p.id, hojeISO(), mudou)
+        setAntes((x) => ({ peso_kg: novos.peso_kg, gordura_pct: novos.gordura_pct ?? x?.gordura_pct ?? null, cintura_cm: novos.cintura_cm ?? x?.cintura_cm ?? null }))
         break
       }
       case 'Rotina': {

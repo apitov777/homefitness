@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Contexto } from '../App'
 import { supabase } from '../supabase'
-import { avisoDeTeste, desligarAvisos, estadoAvisos, ligarAvisos, type EstadoAvisos } from '../avisos'
 import {
   buscarAlimentos, carregarAlimentos, carregarComposicao, carregarDietas, carregarMetasVigentes, carregarPlanos, DIAS_SEMANA,
   descreverDias, erroTexto, fmt, lerNumero, nomeTipo, salvarPlanoRefeicao, somarItens, TIPOS_REFEICAO,
@@ -11,89 +10,8 @@ import { porcaoDe } from '../semana'
 import Dietas from './Dietas'
 import FavoritasSemana from './FavoritasSemana'
 import Semana from './Semana'
-import Treinos from './Treinos'
-
-function AvisosCartao({ ctx, eu }: { ctx: Contexto; eu: Pessoa }) {
-  const [estado, setEstado] = useState<EstadoAvisos | null>(null)
-  const [ocupado, setOcupado] = useState(false)
-  const [msg, setMsg] = useState<string | null>(null)
-  const [erro, setErro] = useState<string | null>(null)
-  const [resumo, setResumo] = useState(eu.aviso_resumo?.slice(0, 5) ?? '')
-
-  useEffect(() => {
-    estadoAvisos().then(setEstado).catch(() => setEstado('sem_suporte'))
-  }, [])
-
-  async function agir(f: () => Promise<unknown>, ok?: string) {
-    setOcupado(true)
-    setErro(null)
-    setMsg(null)
-    try {
-      await f()
-      if (ok) setMsg(ok)
-    } catch (e) {
-      setErro(erroTexto(e))
-    }
-    setEstado(await estadoAvisos().catch(() => 'sem_suporte' as const))
-    setOcupado(false)
-  }
-
-  async function mudarResumo(v: string | null) {
-    setResumo(v ?? '')
-    const { error } = await supabase.from('pessoa').update({ aviso_resumo: v || null }).eq('id', eu.id)
-    if (error) setErro(erroTexto(error))
-    else await ctx.recarregarPessoas()
-  }
-
-  return (
-    <section className="cartao">
-      <h2>Avisos neste aparelho</h2>
-      {estado === null && <p className="dica">Verificando…</p>}
-      {estado === 'instalar' && (
-        <p className="dica">
-          No iPhone, os avisos só funcionam com o app instalado: no Safari, toque em Compartilhar › Adicionar à Tela de
-          Início e abra o Homefitness por esse ícone.
-        </p>
-      )}
-      {estado === 'sem_suporte' && <p className="dica">Este navegador não recebe avisos.</p>}
-      {estado === 'bloqueado' && (
-        <p className="dica">Os avisos estão bloqueados. Libere em Ajustes › Notificações › Homefitness e volte aqui.</p>
-      )}
-      {estado === 'desligado' && (
-        <>
-          <p className="dica">O app avisa na hora de cada refeição do seu plano que estiver com o sino ligado.</p>
-          <button className="primario" disabled={ocupado} onClick={() => agir(ligarAvisos, 'Avisos ligados.')}>
-            Ligar avisos
-          </button>
-        </>
-      )}
-      {estado === 'ligado' && (
-        <>
-          <p className="ok">Avisos ligados neste aparelho.</p>
-          <div className="linha">
-            <button disabled={ocupado} onClick={() => agir(async () => {
-              const n = await avisoDeTeste()
-              if (!n) throw new Error('Nenhum aparelho recebeu. Desligue e ligue os avisos de novo.')
-            }, 'Aviso de teste enviado.')}>Mandar aviso de teste</button>
-            <button disabled={ocupado} onClick={() => agir(desligarAvisos)}>Desligar</button>
-          </div>
-        </>
-      )}
-      <label className="check">
-        <input type="checkbox" checked={!!resumo} onChange={(e) => mudarResumo(e.target.checked ? '21:30' : null)} />
-        Resumo do dia contra a meta
-      </label>
-      {resumo && (
-        <label>
-          Horário do resumo
-          <input type="time" value={resumo} onChange={(e) => e.target.value && mudarResumo(e.target.value)} />
-        </label>
-      )}
-      {msg && <p className="ok">{msg}</p>}
-      {erro && <p className="erro">{erro}</p>}
-    </section>
-  )
-}
+import MontarDieta from './MontarDieta'
+import { EscolherPessoa, Segmentos } from './Comuns'
 
 interface ItemEditado { alimento: AlimentoResumo | { id: string; nome: string }; gramas: string }
 
@@ -361,44 +279,36 @@ function Refeicoes({ ctx, sel }: { ctx: Contexto; sel: string | undefined }) {
       {!planos.length && <p className="dica">Nenhuma refeição no plano ainda. Monte o dia com os horários e as gramas de cada alimento.</p>}
 
       <button className="primario" onClick={() => setEditando('nova')}>＋ Adicionar refeição ao plano</button>
-
-      {pessoa && pessoa.user_id === ctx.session.user.id && <AvisosCartao ctx={ctx} eu={pessoa} />}
+      <button type="button" className="link" onClick={() => ctx.irPara('alarmes')}>Alarmes das refeições</button>
     </>
   )
 }
 
-type Parte = 'dietas' | 'semana' | 'refeicoes' | 'treinos'
+type Parte = 'dietas' | 'semana' | 'refeicoes'
 
 const PARTES: { id: Parte; nome: string }[] = [
   { id: 'dietas', nome: 'Dietas' },
   { id: 'semana', nome: 'Semana' },
   { id: 'refeicoes', nome: 'Refeições' },
-  { id: 'treinos', nome: 'Treinos' },
 ]
 
 export default function Plano({ ctx }: { ctx: Contexto }) {
   const [parte, setParte] = useState<Parte>('dietas')
   const [sel, setSel] = useState(ctx.eu?.id ?? ctx.pessoas[0]?.id)
+  const [montando, setMontando] = useState(false)
+  const [versao, setVersao] = useState(0)
+
+  if (montando && sel)
+    return <div className="tela"><MontarDieta ctx={ctx} sel={sel} onFim={(salvou) => { setMontando(false); if (salvou) setVersao((v) => v + 1); window.scrollTo(0, 0) }} /></div>
 
   return (
     <div className="tela">
-      <h1>Plano</h1>
-      <div className="segmentos" role="tablist">
-        {PARTES.map((p) => (
-          <button key={p.id} role="tab" aria-selected={parte === p.id} className={parte === p.id ? 'ativa' : ''} onClick={() => setParte(p.id)}>
-            {p.nome}
-          </button>
-        ))}
-      </div>
-      <div className="chips">
-        {ctx.pessoas.map((x) => (
-          <button key={x.id} className={x.id === sel ? 'ativa' : ''} onClick={() => setSel(x.id)}>{x.nome}</button>
-        ))}
-      </div>
-      {parte === 'dietas' && sel && <Dietas ctx={ctx} sel={sel} />}
-      {parte === 'semana' && sel && <Semana ctx={ctx} sel={sel} onIrPara={setParte} />}
+      <h1>Dieta</h1>
+      <EscolherPessoa pessoas={ctx.pessoas} sel={sel} onSel={setSel} />
+      <Segmentos partes={PARTES} sel={parte} onSel={setParte} />
+      {parte === 'dietas' && sel && <Dietas key={versao} ctx={ctx} sel={sel} onMontar={() => setMontando(true)} />}
+      {parte === 'semana' && sel && <Semana ctx={ctx} sel={sel} onIrPara={(p) => (p === 'treinos' ? ctx.irPara('treino') : setParte(p))} />}
       {parte === 'refeicoes' && <Refeicoes ctx={ctx} sel={sel} />}
-      {parte === 'treinos' && sel && <Treinos ctx={ctx} sel={sel} />}
     </div>
   )
 }
