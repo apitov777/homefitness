@@ -1,7 +1,9 @@
+import { nomeDoPrato } from '../cardapio'
 import { useCallback, useEffect, useState } from 'react'
 import type { Contexto } from '../App'
 import { compartilhar } from '../plataforma'
 import { carregarAlimentos, carregarPlanos, descreverDias, erroTexto, fmt, hojeISO, nomeTipo, somarDias, type PlanoRefeicao } from '../dados'
+import { comCopia } from '../local'
 import {
   carregarDias, carregarReceitas, diasEntre, formatarPeso, inicioSemana, montarCompras, refeicoesDoDia, rotuloDia, rotuloSemana,
   type DiaPlano, type LinhaCompra, type Receita,
@@ -12,13 +14,14 @@ import {
 } from '../compras'
 
 interface Dados {
+  semana: string
   planos: PlanoRefeicao[]
   dias: DiaPlano[]
   receitas: Receita[]
   categoria: Map<string, string | null>
 }
 
-export default function Compras({ ctx }: { ctx: Contexto }) {
+export default function Compras({ ctx, versao }: { ctx: Contexto; versao: number }) {
   const hoje = hojeISO()
   const [semana, setSemana] = useState(proximaSemana(hoje))
   const [quem, setQuem] = useState<Set<string>>(new Set(ctx.pessoas.map((p) => p.id)))
@@ -34,28 +37,30 @@ export default function Compras({ ctx }: { ctx: Contexto }) {
 
   useEffect(() => {
     let vivo = true
-    setDados(null)
+    setDados((d) => (d?.semana === semana ? d : null))
     setErro(null)
     ;(async () => {
       try {
-        const planos = await carregarPlanos(ctx.pessoas.map((p) => p.id))
-        const [dias, receitas, alimentos, esc, marc] = await Promise.all([
-          carregarDias(planos.map((p) => p.id), semana, ate),
-          carregarReceitas(),
-          carregarAlimentos(),
-          carregarEscolhas(ctx.familiaId, semana),
+        const [x, marc] = await Promise.all([
+          comCopia('compras', async () => {
+            const planos = await carregarPlanos(ctx.pessoas.map((p) => p.id))
+            const [dias, receitas, alimentos, esc] = await Promise.all([
+              carregarDias(planos.map((p) => p.id), semana, ate), carregarReceitas(), carregarAlimentos(), carregarEscolhas(ctx.familiaId, semana),
+            ])
+            return { semana, planos, dias, receitas, categorias: alimentos.map((a) => [a.id, a.categoria] as [string, string | null]), esc }
+          }, (c) => c.semana === semana),
           carregarMarcadas(ctx.familiaId, semana),
         ])
         if (!vivo) return
-        setDados({ planos, dias, receitas, categoria: new Map(alimentos.map((a) => [a.id, a.categoria])) })
-        setEscolhas(esc)
+        setDados({ semana, planos: x.planos, dias: x.dias, receitas: x.receitas, categoria: new Map(x.categorias) })
+        setEscolhas(x.esc)
         setMarcadas(marc)
       } catch (e) {
         if (vivo) setErro(erroTexto(e))
       }
     })()
     return () => { vivo = false }
-  }, [ctx.familiaId, ctx.pessoas, semana, ate])
+  }, [ctx.familiaId, ctx.pessoas, semana, ate, versao])
 
   // O outro pode estar marcando no mercado ao mesmo tempo: ao voltar para o app, relê o que já foi pego.
   const reler = useCallback(() => {
@@ -137,7 +142,7 @@ export default function Compras({ ctx }: { ctx: Contexto }) {
       ...c.categorias.flatMap(([cat, ls]) => {
         const resto = ls.filter((l) => !marcadas.has(l.id))
         if (!resto.length) return []
-        return ['', cat, ...resto.map((l) => `- ${l.nome}: ${formatarPeso(l.gramas)}${emUnidades(l.gramas, medidas.get(l.id)) ? ` (${emUnidades(l.gramas, medidas.get(l.id))})` : ''}`)]
+        return ['', cat, ...resto.map((l) => `- ${l.nome}: ${formatarPeso(l.gramas)}${emUnidades(l.gramas, medidas.get(l.id), l.nome) ? ` (${emUnidades(l.gramas, medidas.get(l.id), l.nome)})` : ''}`)]
       }),
     ].join('\n')
     const r = await compartilhar('Compra da semana', texto)
@@ -148,7 +153,7 @@ export default function Compras({ ctx }: { ctx: Contexto }) {
   const qualSemana = semana === proxima ? 'Próxima semana' : semana === inicioSemana(hoje) ? 'Esta semana' : null
 
   function linha(l: LinhaCompra) {
-    const unidades = emUnidades(l.gramas, medidas.get(l.id))
+    const unidades = emUnidades(l.gramas, medidas.get(l.id), l.nome)
     const partes = Object.entries(l.porPessoa)
     return (
       <li key={l.id} className={marcadas.has(l.id) ? 'item-compra pego' : 'item-compra'}>
@@ -173,6 +178,7 @@ export default function Compras({ ctx }: { ctx: Contexto }) {
     )
   }
 
+  const trocadas = comOpcoes.filter(({ plano }) => escolhas[plano.id]).length
   return (
     <div className="tela compras">
       <h1>Compra da semana</h1>
@@ -211,7 +217,7 @@ export default function Compras({ ctx }: { ctx: Contexto }) {
       {dados && semDieta.length > 0 && (
         <p className="dica aviso-compra">
           {semDieta.map((p) => p.nome).join(' e ')} não {semDieta.length > 1 ? 'têm' : 'tem'} nenhuma refeição no plano nessa semana.
-          Marque os dias de uma dieta em Plano › Dietas para entrar na lista.
+          Marque os dias de uma dieta em Dieta › Dietas para entrar na lista.
         </p>
       )}
 
@@ -229,8 +235,8 @@ export default function Compras({ ctx }: { ctx: Contexto }) {
       {msg && <p className="ok">{msg}</p>}
 
       {comOpcoes.length > 0 && (
-        <section className="cartao">
-          <h2>Que opção vai fazer?</h2>
+        <details className="acordeao cartao-acordeao">
+          <summary>Que opção vai fazer?<small>{trocadas ? `${trocadas} ${trocadas === 1 ? 'trocada' : 'trocadas'}` : 'opção A em todas'}</small></summary>
           <p className="dica">A lista conta a opção A de cada refeição. Se for fazer outra na semana, troque aqui (vale para os dois celulares).</p>
           <ul className="refeicoes">
             {comOpcoes.map(({ plano, dias }) => {
@@ -243,7 +249,7 @@ export default function Compras({ ctx }: { ctx: Contexto }) {
                     <span className="kcal">{dias === 7 ? descreverDias(plano.dias) : `${dias} ${dias === 1 ? 'dia' : 'dias'}`}</span>
                   </div>
                   <div className="chips opcoes">
-                    <button className={!atual ? 'ativa' : ''} onClick={() => escolher(plano.id, null)}>A</button>
+                    <button className={!atual ? 'ativa' : ''} onClick={() => escolher(plano.id, null)}>{['A', nomeDoPrato(plano.plano_item.map((i) => i.alimento.nome))].filter(Boolean).join(' · ')}</button>
                     {plano.plano_opcao.map((o) => (
                       <button key={o.id} className={atual === o.id ? 'ativa' : ''} onClick={() => escolher(plano.id, o.id)}>
                         {letraOpcao(o.ordem)}{o.nome ? ` · ${o.nome}` : ''}
@@ -254,7 +260,7 @@ export default function Compras({ ctx }: { ctx: Contexto }) {
               )
             })}
           </ul>
-        </section>
+        </details>
       )}
 
       {c && (

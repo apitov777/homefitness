@@ -4,6 +4,10 @@ import {
   carregarAlimentos, esquecerComposicao, hojeISO, somarDias, somarItens,
   type Composicao, type PlanoItem, type PlanoRefeicao, type TipoRefeicao,
 } from './dados'
+import { comCopia } from './local'
+import { arrumarExercicio, CAMPOS_EXERCICIO, type Exercicio, type ExercicioDaFicha } from './treino'
+
+const numOuNulo = (v: unknown) => (v == null ? null : Number(v))
 
 // ---------------------------------------------------------------------------
 // Datas
@@ -170,13 +174,23 @@ export function receitasParaRefeicao(receitas: Receita[], favs: Favorita[], pess
 export interface Treino {
   id: string
   pessoa_id: string
+  /** Nome da ficha ("A · Superiores"); as outras atividades usam só atividade. */
+  nome: string | null
   atividade: string
   met: number | null
   minutos: number
   kcal_informada: number | null
   dias: number[]
+  hora: string | null
+  avisar: boolean
+  antecedencia_min: number
+  ordem: number
   ativo: boolean
+  /** Vazio nas atividades sem ficha (corrida, futebol…). */
+  exercicios: ExercicioDaFicha[]
 }
+
+export const nomeTreino = (t: Pick<Treino, 'nome' | 'atividade'>) => t.nome ?? t.atividade
 
 /** MET do Compendium of Physical Activities (Ainsworth et al., 2011). */
 export const ATIVIDADES: { nome: string; met: number }[] = [
@@ -214,22 +228,43 @@ export function kcalTreino(t: Pick<Treino, 'met' | 'minutos' | 'kcal_informada'>
 
 export async function carregarTreinos(pessoaIds: string[]): Promise<Treino[]> {
   if (!pessoaIds.length) return []
-  const { data, error } = await supabase
-    .from('treino_plano')
-    .select('id, pessoa_id, atividade, met, minutos, kcal_informada, dias, ativo')
-    .in('pessoa_id', pessoaIds)
-    .eq('ativo', true)
-    .order('created_at')
-  if (error) throw error
-  return data as Treino[]
+  return comCopia('treinos.' + [...pessoaIds].sort().join(), () => buscarTreinos(pessoaIds))
 }
 
-export async function salvarTreino(t: Omit<Treino, 'id' | 'ativo'> & { id: string | null }): Promise<void> {
-  const { id, ...valores } = t
-  const { error } = id
-    ? await supabase.from('treino_plano').update(valores).eq('id', id)
-    : await supabase.from('treino_plano').insert(valores)
+async function buscarTreinos(pessoaIds: string[]): Promise<Treino[]> {
+  const { data, error } = await supabase
+    .from('treino_plano')
+    .select(`id, pessoa_id, nome, atividade, met, minutos, kcal_informada, dias, hora, avisar, antecedencia_min, ordem, ativo,
+      treino_exercicio(ordem, series, reps_min, reps_max, descanso_s, observacao, exercicio:exercicio_id(${CAMPOS_EXERCICIO}))`)
+    .in('pessoa_id', pessoaIds)
+    .eq('ativo', true)
+    .order('ordem')
+    .order('created_at')
   if (error) throw error
+  type Linha = Omit<Treino, 'exercicios'> & { treino_exercicio: (Omit<ExercicioDaFicha, 'exercicio'> & { ordem: number; exercicio: Exercicio })[] }
+  return (data as unknown as Linha[]).map(({ treino_exercicio, ...t }) => ({
+    ...t,
+    met: numOuNulo(t.met), kcal_informada: numOuNulo(t.kcal_informada), hora: t.hora?.slice(0, 5) ?? null,
+    exercicios: treino_exercicio.sort((a, b) => a.ordem - b.ordem).map((e) => ({
+      exercicio: arrumarExercicio(e.exercicio), series: e.series, reps_min: e.reps_min, reps_max: e.reps_max,
+      descanso_s: e.descanso_s, observacao: e.observacao,
+    })),
+  }))
+}
+
+export async function salvarTreino(t: Omit<Treino, 'id' | 'ativo'> & { id: string | null }): Promise<string> {
+  const { data, error } = await supabase.rpc('salvar_ficha', {
+    p_id: t.id, p_pessoa: t.pessoa_id,
+    p_treino: {
+      nome: t.nome, atividade: t.atividade, met: t.met, minutos: t.minutos, kcal_informada: t.kcal_informada, dias: t.dias, hora: t.hora || null,
+      avisar: t.avisar, antecedencia_min: t.antecedencia_min, ordem: t.ordem,
+    },
+    p_exercicios: t.exercicios.map((e) => ({
+      exercicio_id: e.exercicio.id, series: e.series, reps_min: e.reps_min, reps_max: e.reps_max, descanso_s: e.descanso_s, observacao: e.observacao,
+    })),
+  })
+  if (error) throw error
+  return data as string
 }
 
 export async function apagarTreino(id: string): Promise<void> {
@@ -266,8 +301,6 @@ export interface MetaDia {
   treino_kcal: number
   pelo_treino: boolean
 }
-
-const numOuNulo = (v: unknown) => (v == null ? null : Number(v))
 
 export async function carregarMetasDia(pessoaIds: string[], de: string, ate: string): Promise<MetaDia[]> {
   if (!pessoaIds.length) return []

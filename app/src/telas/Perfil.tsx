@@ -9,8 +9,11 @@ import {
   carregarAlimentos, carregarMetasVigentes, erroTexto, esquecerComposicao, fmt, hojeISO, salvarMeta,
   type Meta, type Pessoa,
 } from '../dados'
+import { desligarAvisos } from '../avisos'
+import { salvarMedida, ultimosDoCorpo } from '../peso'
 import Exames from './Exames'
 import Familia, { Avatar } from './Familia'
+import Icone from './Icones'
 import { lerFotoRotulo } from '../ocr'
 
 function DadosPessoa({ ctx, p }: { ctx: Contexto; p: Pessoa }) {
@@ -22,6 +25,7 @@ function DadosPessoa({ ctx, p }: { ctx: Contexto; p: Pessoa }) {
   const [objetivo, setObjetivo] = useState<Objetivo | ''>(p.objetivo ?? '')
   const [peso, setPeso] = useState('')
   const [gordura, setGordura] = useState('')
+  const [antes, setAntes] = useState<Awaited<ReturnType<typeof ultimosDoCorpo>> | null>(null)
   const [meta, setMeta] = useState<Meta | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
@@ -30,16 +34,10 @@ function DadosPessoa({ ctx, p }: { ctx: Contexto; p: Pessoa }) {
 
   useEffect(() => {
     ;(async () => {
-      const { data } = await supabase
-        .from('medida_corporal')
-        .select('peso_kg, gordura_pct')
-        .eq('pessoa_id', p.id)
-        .order('data', { ascending: false })
-        .limit(1)
-      if (data?.[0]) {
-        setPeso(data[0].peso_kg?.toString() ?? '')
-        setGordura(data[0].gordura_pct?.toString() ?? '')
-      }
+      const corpo = await ultimosDoCorpo(p.id)
+      setAntes(corpo)
+      setPeso(corpo.peso_kg != null ? fmt(corpo.peso_kg, 1) : '')
+      setGordura(corpo.gordura_pct != null ? fmt(corpo.gordura_pct, 1) : '')
       setMeta((await carregarMetasVigentes([p.id]))[p.id] ?? null)
     })()
   }, [p.id])
@@ -74,13 +72,17 @@ function DadosPessoa({ ctx, p }: { ctx: Contexto; p: Pessoa }) {
       })
       .eq('id', p.id)
     if (error) return setErro(erroTexto(error))
-    if (n(peso) > 0) {
-      const { error: e2 } = await supabase.from('medida_corporal').upsert(
-        { pessoa_id: p.id, data: hojeISO(), peso_kg: n(peso), gordura_pct: n(gordura) > 0 ? n(gordura) : null },
-        { onConflict: 'pessoa_id,data' },
-      )
-      if (e2) return setErro(erroTexto(e2))
+    // Salvar o cadastro com o peso antigo na tela não é uma pesagem nova: só grava o que mudou.
+    const novos = { ...(n(peso) > 0 && n(peso) !== antes?.peso_kg ? { peso_kg: n(peso) } : {}), ...(n(gordura) > 0 && n(gordura) !== antes?.gordura_pct ? { gordura_pct: n(gordura) } : {}) }
+    if (Object.keys(novos).length) {
+      try {
+        await salvarMedida(p.id, hojeISO(), novos)
+        setAntes((x) => ({ peso_kg: null, gordura_pct: null, cintura_cm: null, ...x, ...novos }))
+      } catch (e) {
+        return setErro(erroTexto(e))
+      }
     }
+    ctx.dadosMudaram()
     await ctx.recarregarPessoas()
     setMsg('Dados salvos.')
   }
@@ -334,7 +336,7 @@ function AlimentoRotulo({ ctx }: { ctx: Contexto }) {
   )
 }
 
-export default function Perfil({ ctx }: { ctx: Contexto }) {
+export default function Perfil({ ctx, onVoltar }: { ctx: Contexto; onVoltar: () => void }) {
   const [sel, setSel] = useState(ctx.eu?.id ?? ctx.pessoas[0]?.id)
   const [verFamilia, setVerFamilia] = useState(false)
   const [verExames, setVerExames] = useState(false)
@@ -345,7 +347,18 @@ export default function Perfil({ ctx }: { ctx: Contexto }) {
 
   return (
     <div className="tela">
+      <button type="button" className="link voltar" onClick={onVoltar}>‹ Hoje</button>
       <h1>Perfil</h1>
+      <button className="cartao entrada-familia" onClick={() => ctx.irPara('rotina')}>
+        <span className="icone-entrada" aria-hidden><Icone nome="magica" tamanho={20} /></span>
+        <span className="membro-texto"><strong>Montar minha rotina</strong><small>Dieta, treino, pesagem e alarmes de uma vez</small></span>
+        <span className="seta" aria-hidden>›</span>
+      </button>
+      <button className="cartao entrada-familia" onClick={() => ctx.irPara('alarmes')}>
+        <span className="icone-entrada" aria-hidden><Icone nome="sino" tamanho={20} /></span>
+        <span className="membro-texto"><strong>Alarmes</strong><small>Refeições, treino, pesagem, água, suplementos e lembretes</small></span>
+        <span className="seta" aria-hidden>›</span>
+      </button>
       <button className="cartao entrada-familia" onClick={() => setVerFamilia(true)}>
         <span className="avatares" aria-hidden>
           {ctx.pessoas.slice(0, 4).map((x) => <Avatar key={x.id} id={x.id} nome={x.nome} />)}
@@ -376,7 +389,7 @@ export default function Perfil({ ctx }: { ctx: Contexto }) {
       )}
       {p && <DadosPessoa key={p.id} ctx={ctx} p={p} />}
       <AlimentoRotulo ctx={ctx} />
-      <button className="link" onClick={() => supabase.auth.signOut()}>Sair ({ctx.session.user.email})</button>
+      <button className="link" onClick={async () => { await desligarAvisos().catch(() => undefined); await supabase.auth.signOut() }}>Sair ({ctx.session.user.email})</button>
     </div>
   )
 }

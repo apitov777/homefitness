@@ -1,5 +1,7 @@
 import { supabase } from './supabase'
-import type { Atividade, Objetivo, ResultadoCalculo, Sexo } from './calc'
+import type { Atividade, Objetivo, Sexo } from './calc'
+import { comCopia, semInternet } from './local'
+import type { NovaMeta } from './peso'
 
 export type TipoRefeicao =
   | 'cafe' | 'lanche_manha' | 'almoco' | 'lanche_tarde' | 'jantar' | 'ceia' | 'pre_treino' | 'pos_treino' | 'outro'
@@ -30,6 +32,9 @@ export interface Pessoa {
   preferencias: string | null
   compartilha_exames: boolean
   aviso_resumo: string | null
+  /** Minutos até lembrar de novo do que não foi marcado; nulo avisa uma vez só. */
+  aviso_insistir_min: number | null
+  peso_meta_kg: number | null
   /** TMB × fator da rotina sem o treino; o treino entra à parte quando a meta acompanha o treino. */
   fator_rotina: number
   meta_pelo_treino: boolean
@@ -100,6 +105,9 @@ export interface PlanoRefeicao {
   plano_item: PlanoItem[]
   plano_opcao: PlanoOpcao[]
 }
+
+/** O que uma dieta precisa alcançar no dia. */
+export interface MetaDoDiaAlvo { kcal: number; proteina_g: number; gordura_g: number }
 
 /** Um dia inteiro de refeições com opções, que vale nos dias da semana marcados (um dia tem uma dieta só). */
 export interface Dieta {
@@ -260,14 +268,17 @@ export function lerNumero(s: string): number {
 }
 
 export function erroTexto(e: unknown): string {
+  if (semInternet(e)) return 'Sem conexão com a internet. Tente de novo quando o sinal voltar.'
   if (e && typeof e === 'object' && 'message' in e) return String((e as { message: unknown }).message)
   return String(e)
 }
 
 export async function carregarPessoas(familiaId: string): Promise<Pessoa[]> {
-  const { data, error } = await supabase.from('pessoa').select('*').eq('familia_id', familiaId).order('created_at')
-  if (error) throw error
-  return data as Pessoa[]
+  return comCopia('pessoas', async () => {
+    const { data, error } = await supabase.from('pessoa').select('*').eq('familia_id', familiaId).order('created_at')
+    if (error) throw error
+    return data as Pessoa[]
+  })
 }
 
 export async function carregarMetasVigentes(pessoaIds: string[]): Promise<Record<string, Meta>> {
@@ -278,7 +289,7 @@ export async function carregarMetasVigentes(pessoaIds: string[]): Promise<Record
 }
 
 /** Grava a meta calculada: substitui a de hoje ou encerra a anterior ontem e abre uma nova. */
-export async function salvarMeta(pessoaId: string, calc: ResultadoCalculo, atual: Meta | null): Promise<void> {
+export async function salvarMeta(pessoaId: string, calc: NovaMeta, atual: Meta | null): Promise<void> {
   const hoje = hojeISO()
   const valores = {
     tmb_kcal: calc.tmbKcal, tdee_kcal: calc.tdeeKcal, kcal: calc.kcal, proteina_g: calc.proteinaG,
@@ -335,30 +346,40 @@ export function buscarAlimentos(lista: AlimentoResumo[], termo: string, limite =
     .slice(0, limite)
 }
 
-const cacheComposicao = new Map<string, Composicao>()
+const cacheComposicao = new Map<string, Promise<Composicao>>()
 
+/** Nutrientes por 100 g de cada alimento. Fica em memória; um pedido em andamento é dividido por quem pedir o mesmo. */
 export async function carregarComposicao(ids: string[]): Promise<Map<string, Composicao>> {
   const faltam = [...new Set(ids.filter((id) => !cacheComposicao.has(id)))]
   if (faltam.length) {
-    for (const id of faltam) cacheComposicao.set(id, {})
-    // Cada alimento tem ~25 nutrientes e o PostgREST devolve no máximo 1000 linhas por chamada:
-    // 66 receitas já passam disso. Paginamos em ordem fixa até vir uma página incompleta.
-    for (let de = 0; ; de += 1000) {
-      const { data, error } = await supabase
-        .from('alimento_nutriente')
-        .select('alimento_id, valor_por_100g, nutriente:nutriente_id(codigo)')
-        .in('alimento_id', faltam)
-        .order('alimento_id')
-        .order('nutriente_id')
-        .range(de, de + 999)
-      if (error) throw error
-      for (const linha of data as unknown as { alimento_id: string; valor_por_100g: number; nutriente: { codigo: string } }[]) {
-        cacheComposicao.get(linha.alimento_id)![linha.nutriente.codigo] = Number(linha.valor_por_100g)
-      }
-      if (data.length < 1000) break
-    }
+    const lote = buscarComposicao(faltam)
+    for (const id of faltam) cacheComposicao.set(id, lote.then((m) => m.get(id)!))
+    // Sem internet no meio: esquece, para a próxima leitura tentar de novo em vez de ficar com zero.
+    lote.catch(() => faltam.forEach((id) => cacheComposicao.delete(id)))
   }
-  return new Map(ids.map((id) => [id, cacheComposicao.get(id)!]))
+  const unicos = [...new Set(ids)]
+  const valores = await Promise.all(unicos.map((id) => cacheComposicao.get(id)!))
+  return new Map(unicos.map((id, i) => [id, valores[i]]))
+}
+
+async function buscarComposicao(ids: string[]): Promise<Map<string, Composicao>> {
+  const m = new Map<string, Composicao>(ids.map((id) => [id, {}]))
+  // Cada alimento tem ~25 nutrientes e o PostgREST devolve no máximo 1000 linhas por chamada:
+  // 66 receitas já passam disso. Paginamos em ordem fixa até vir uma página incompleta.
+  for (let de = 0; ; de += 1000) {
+    const { data, error } = await supabase
+      .from('alimento_nutriente')
+      .select('alimento_id, valor_por_100g, nutriente:nutriente_id(codigo)')
+      .in('alimento_id', ids)
+      .order('alimento_id')
+      .order('nutriente_id')
+      .range(de, de + 999)
+    if (error) throw error
+    for (const linha of data as unknown as { alimento_id: string; valor_por_100g: number; nutriente: { codigo: string } }[]) {
+      m.get(linha.alimento_id)![linha.nutriente.codigo] = Number(linha.valor_por_100g)
+    }
+    if (data.length < 1000) return m
+  }
 }
 
 export function esquecerComposicao(id: string) {

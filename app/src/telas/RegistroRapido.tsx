@@ -4,8 +4,9 @@ import {
   buscarAlimentos, carregarAlimentos, carregarComposicao, erroTexto, fmt, hojeISO, lerNumero, nomeTipo, somarItens, TIPOS_REFEICAO,
   type AlimentoResumo, type Checagem, type Composicao, type Dieta, type ItemGramas, type Pessoa, type PlanoRefeicao, type TipoRefeicao,
 } from '../dados'
-import { opcoesDe } from '../dietas'
-import { A_MAIS, tipoPelaHora } from '../hoje'
+import { nomeDoPrato } from '../cardapio'
+import { opcoesDe, type Opcao } from '../dietas'
+import { A_MAIS, atrasou, refeicaoDaVez, resumoItens, tipoPelaHora } from '../hoje'
 import { porcaoDe, type Receita } from '../semana'
 import FavoritasSemana from './FavoritasSemana'
 import Medidas from './Medidas'
@@ -105,6 +106,8 @@ export function EscolherComida({ pessoa, tipo, acao, ocupado, onConfirmar, onCan
   )
 }
 
+const prato = (o: Opcao) => o.nome ?? nomeDoPrato(o.itens.map((i) => i.alimento.nome)) ?? resumoItens(o.itens)
+
 /**
  * Registro rápido do dia de uma pessoa: cada refeição do plano (da dieta do dia) com as opções A/B/C para marcar
  * "Fiz", "Comi outra coisa" (registra o que comeu no lugar) ou "Não fiz"; e "Comi algo a mais" para o que entrou
@@ -133,8 +136,11 @@ export default function RegistroRapido({ pessoa, familiaId, planos, checagens, k
   const [extraTipo, setExtraTipo] = useState<TipoRefeicao>(tipoPelaHora(new Date().getHours()))
   const [ocupado, setOcupado] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
+  // Refeição aberta; sem toque, abre sozinha a da vez.
+  const [aberta, setAberta] = useState<string | null | undefined>(undefined)
   const agora = new Date().toTimeString().slice(0, 5)
   const ehHoje = data === hojeISO()
+  const daVez = refeicaoDaVez(planos.filter((p) => !checagens.some((c) => c.plano_refeicao_id === p.id)), ehHoje ? agora : null)
 
   async function marcar(p: PlanoRefeicao, status: 'feita' | 'pulada' | 'trocada', itens?: ItemGramas[], opcao: string | null = null) {
     setOcupado(p.id)
@@ -144,6 +150,7 @@ export default function RegistroRapido({ pessoa, familiaId, planos, checagens, k
     if (error) return setErro(erroTexto(error))
     setAjustando(null)
     setTrocando(null)
+    setAberta(undefined)
     onMudou()
   }
   const opcaoDe = (p: PlanoRefeicao) => {
@@ -185,7 +192,7 @@ export default function RegistroRapido({ pessoa, familiaId, planos, checagens, k
           <h3>Plano do dia</h3>
           <p className="dica dieta-hoje">
             {dieta ? <>Dieta: <strong>{dieta.nome}</strong>{dieta.kcal_alvo != null && <> · alvo {fmt(dieta.kcal_alvo)} kcal</>} · </> : null}
-            Toque na opção que comeu e em Fiz; comeu outra coisa no lugar, registre ali mesmo.
+            toque na opção que comeu e em Fiz.
           </p>
           <ul>
             {planos.map((p) => {
@@ -195,36 +202,38 @@ export default function RegistroRapido({ pessoa, familiaId, planos, checagens, k
               const kcalPlano = somarItens(op.itens, comp).energia ?? 0
               // Depois de marcada, vale o que comeu de fato (gramas ajustadas ou outra coisa no lugar).
               const kcal = c?.refeicao_id != null && kcalRegistrada.has(c.refeicao_id) ? (kcalRegistrada.get(c.refeicao_id) as number) : kcalPlano
-              const atrasada = !c && ehHoje && p.hora.slice(0, 5) < agora
+              const atrasada = !c && ehHoje && atrasou(p.hora, agora)
               const comida = c?.status === 'feita' ? ops.find((o) => o.id === (c.opcao_id ?? null)) : undefined
               const nome = p.nome ?? nomeTipo(p.tipo)
+              const estaAberta = !c && (aberta === undefined ? daVez === p.id : aberta === p.id)
+              const gramasDe = (o: typeof op) => o.itens.map((i) => `${i.alimento.nome.toLowerCase()} ${fmt(i.quantidade_g)} g`).join(', ')
               return (
                 <li key={p.id} className={c ? c.status : atrasada ? 'atrasada' : ''}>
-                  <div className="refeicao-topo">
+                  <button type="button" className="refeicao-topo abre-refeicao" disabled={!!c} aria-expanded={c ? undefined : estaAberta}
+                    onClick={() => { setAberta(estaAberta ? null : p.id); setAjustando(null); setTrocando(null) }}>
                     <span className="hora">{p.hora.slice(0, 5)}</span>
                     <strong>{nome}</strong>
                     {atrasada && <span className="selo alto">atrasada</span>}
-                    <span className="kcal">{fmt(kcal)} kcal{p.kcal_alvo != null ? ` · alvo ${fmt(p.kcal_alvo)}` : ''}</span>
-                  </div>
-                  {!c && ops.length > 1 && (
-                    <div className="chips opcoes" role="group" aria-label={`Opções de ${nome}`}>
-                      {ops.map((o) => (
-                        <button key={o.letra} type="button" className={o === op ? 'ativa' : ''} aria-pressed={o === op}
-                          onClick={() => setOpcaoSel((xs) => ({ ...xs, [p.id]: o.id }))}>
-                          {o.letra} · {fmt(somarItens(o.itens, comp).energia ?? 0)} kcal
-                        </button>
-                      ))}
-                    </div>
+                    <span className="kcal">{fmt(kcal)} kcal</span>
+                  </button>
+                  {!c && !estaAberta && <p className="dica resumo-prato">{prato(op)}{ops.length > 1 ? ` · +${ops.length - 1} ${ops.length === 2 ? 'opção' : 'opções'}` : ''}</p>}
+                  {estaAberta && ajustando !== p.id && trocando !== p.id && (
+                    <>
+                      {ops.length > 1 ? (
+                        <div className="opcoes-lista" role="group" aria-label={`Opções de ${nome}`}>
+                          {ops.map((o) => (
+                            <button key={o.letra} type="button" className={o === op ? 'ativa' : ''} aria-pressed={o === op} onClick={() => setOpcaoSel((xs) => ({ ...xs, [p.id]: o.id }))}>
+                              <b>{o.letra}</b>
+                              <span><strong>{prato(o)}</strong>{o === op && <small>{gramasDe(o)}</small>}</span>
+                              <span className="kcal">{fmt(somarItens(o.itens, comp).energia ?? 0)}</span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : <p className="dica resumo-prato">{gramasDe(op)}</p>}
+                      <button type="button" className="link" disabled={ocupado === p.id} onClick={() => abrirAjuste(p)}>Ajustar gramas</button>
+                    </>
                   )}
-                  {!c && ajustando !== p.id && (
-                    <ul className="itens">
-                      {op.itens.map((i) => <li key={i.id}>{i.alimento.nome} · {fmt(i.quantidade_g)} g</li>)}
-                      {trocando !== p.id && (
-                        <li><button type="button" className="link" disabled={ocupado === p.id} onClick={() => abrirAjuste(p)}>Ajustar gramas</button></li>
-                      )}
-                    </ul>
-                  )}
-                  {c ? (
+                  {!c && !estaAberta ? null : c ? (
                     <div className="acoes">
                       <span>
                         {c.status === 'feita' ? `✓ Feita${comida && ops.length > 1 ? ` (opção ${comida.letra})` : ''}`

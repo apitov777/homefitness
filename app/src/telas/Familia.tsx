@@ -509,7 +509,7 @@ export default function Familia({ ctx, onVoltar }: { ctx: Contexto; onVoltar: ()
             </span>
           </li>
           <li><strong>Alimentos pelo rótulo</strong><span>Cadastrados uma vez, valem para todos.</span></li>
-          <li><strong>Avisos no celular</strong><span>Cada um liga no próprio aparelho, na aba Plano.</span></li>
+          <li><strong>Avisos no celular</strong><span>Cada um liga no próprio aparelho, no sino da tela Hoje.</span></li>
         </ul>
         <details>
           <summary>Sobre os papéis</summary>

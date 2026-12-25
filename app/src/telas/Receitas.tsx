@@ -352,7 +352,7 @@ export default function Receitas({ ctx, onRegistrar }: { ctx: Contexto; onRegist
       </div>
       <p className="dica">
         Toque no ♡ para guardar as receitas que vai fazer na semana: elas ficam aqui em cima e aparecem prontas em Registrar,
-        no Plano e na Semana. {receitas?.length ?? '…'} receitas no catálogo.
+        na Dieta e na Semana. {receitas?.length ?? '…'} receitas no catálogo.
       </p>
       {ctx.pessoas.length > 1 && (
         <div className="chips">
@@ -364,7 +364,7 @@ export default function Receitas({ ctx, onRegistrar }: { ctx: Contexto; onRegist
       <section className="cartao tira-semana" aria-label="Favoritas da semana">
         <div className="fav-topo">
           <h3>Favoritas da semana de {pessoa?.nome ?? 'você'}</h3>
-          <small>{nFav ? `${nFav} ${nFav === 1 ? 'receita' : 'receitas'} · entram em Registrar, no Plano e na Semana` : 'Nenhuma ainda. Toque no ♡ das receitas que vai fazer.'}</small>
+          <small>{nFav ? `${nFav} ${nFav === 1 ? 'receita' : 'receitas'} · entram em Registrar, na Dieta e na Semana` : 'Nenhuma ainda. Toque no ♡ das receitas que vai fazer.'}</small>
         </div>
         {!!minhasDaSemana.length && (
           <div className="tira">

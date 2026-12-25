@@ -7,6 +7,8 @@ import {
 } from '../dados'
 import { alvoDaRefeicao, desvio, escalarParaKcal, kcalDe, letra, modeloDoDia, naFaixa, opcoesDe, resumoDieta, sugerirOpcoes } from '../dietas'
 import { carregarFavoritas, carregarMetasDia, carregarReceitas, diaDaSemana, gramasParaFechar, porcaoDe, receitasDoPlano, type Favorita, type Receita } from '../semana'
+import { comCopia } from '../local'
+import { Vazio } from './Comuns'
 import FavoritasSemana from './FavoritasSemana'
 
 interface ItemEd { alimento: { id: string; nome: string }; gramas: string }
@@ -314,8 +316,8 @@ function EditorDieta({ pessoa, original, refeicoesOriginais, metaKcal, onFim }: 
   )
 }
 
-/** Plano › Dietas: as dietas da pessoa, em que dias valem e como fecham contra a meta desses dias. */
-export default function Dietas({ ctx, sel }: { ctx: Contexto; sel: string }) {
+/** Dieta › Dietas: as dietas da pessoa, em que dias valem e como fecham contra a meta desses dias. */
+export default function Dietas({ ctx, sel, onMontar }: { ctx: Contexto; sel: string; onMontar: () => void }) {
   const [dietas, setDietas] = useState<Dieta[] | null>(null)
   const [refeicoes, setRefeicoes] = useState<Map<string, PlanoRefeicao[]>>(new Map())
   const [comp, setComp] = useState<Map<string, Composicao>>(new Map())
@@ -331,12 +333,14 @@ export default function Dietas({ ctx, sel }: { ctx: Contexto; sel: string }) {
     ;(async () => {
       try {
         const hoje = hojeISO()
-        const [ds, metas, md] = await Promise.all([carregarDietas([sel]), carregarMetasVigentes([sel]), carregarMetasDia([sel], hoje, somarDias(hoje, 6))])
-        const rs = await Promise.all(ds.map((d) => carregarRefeicoesDaDieta(d.id)))
-        const mapa = new Map(ds.map((d, i) => [d.id, rs[i]]))
-        const c = await carregarComposicao([...new Set(rs.flat().flatMap((p) => opcoesDe(p).flatMap((o) => o.itens.map((i) => i.alimento.id))))])
+        const { ds, metas, md, rs, c } = await comCopia('dietas.' + sel, async () => {
+          const [ds, metas, md] = await Promise.all([carregarDietas([sel]), carregarMetasVigentes([sel]), carregarMetasDia([sel], hoje, somarDias(hoje, 6))])
+          const rs = await Promise.all(ds.map((d) => carregarRefeicoesDaDieta(d.id)))
+          const c = await carregarComposicao([...new Set(rs.flat().flatMap((p) => opcoesDe(p).flatMap((o) => o.itens.map((i) => i.alimento.id))))])
+          return { ds, metas, md, rs, c: [...c] }
+        })
         if (!vivo) return
-        setDietas(ds); setRefeicoes(mapa); setComp(c)
+        setDietas(ds); setRefeicoes(new Map(ds.map((d, i) => [d.id, rs[i]]))); setComp(new Map(c))
         setMetaKcal(metas[sel]?.kcal ?? null)
         setMetaPorDia(new Map(md.filter((m) => m.kcal != null).map((m) => [diaDaSemana(m.data), m.kcal!])))
         setErro(null)
@@ -382,10 +386,9 @@ export default function Dietas({ ctx, sel }: { ctx: Contexto; sel: string }) {
 
   return (
     <>
-      <p className="dica">
-        Uma dieta é o dia inteiro: você escolhe quantas refeições tem, o que vai em cada uma e as gramas. Cada refeição pode ter
-        opções A, B e C com as mesmas calorias; em Hoje você toca na que comeu. Marque em que dias cada dieta vale.
-      </p>
+      {!!dietas?.length && (
+        <p className="dica">Uma dieta é o dia inteiro. As opções A, B e C de cada refeição têm as mesmas calorias: em Hoje, toque na que comeu.</p>
+      )}
       {erro && <p className="erro">{erro}</p>}
       {dietas === null && !erro && <p className="dica">Carregando…</p>}
       {dietas?.map((d) => {
@@ -432,8 +435,18 @@ export default function Dietas({ ctx, sel }: { ctx: Contexto; sel: string }) {
           </section>
         )
       })}
-      {dietas && !dietas.length && <p className="dica">Nenhuma dieta ainda. Crie a primeira com o número de refeições do seu dia.</p>}
-      <button className="primario" onClick={() => setEditando('nova')}>＋ Nova dieta</button>
+      {dietas && !dietas.length && (
+        <Vazio icone="dieta" titulo="Nenhuma dieta ainda" texto="O app monta o dia inteiro com pratos comuns e as gramas certas para a meta de cada um. Depois você troca o que quiser.">
+          <button type="button" className="primario" onClick={onMontar}>Montar dieta para mim</button>
+          <button type="button" className="largo" onClick={() => setEditando('nova')}>Criar do zero</button>
+        </Vazio>
+      )}
+      {dietas && dietas.length > 0 && (
+        <>
+          <button type="button" className="primario" onClick={() => setEditando('nova')}>＋ Nova dieta</button>
+          <button type="button" className="largo" onClick={onMontar}>Montar dieta para mim</button>
+        </>
+      )}
     </>
   )
 }

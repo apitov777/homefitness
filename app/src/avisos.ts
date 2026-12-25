@@ -1,5 +1,6 @@
-// Avisos do plano por Web Push. No iPhone só funcionam com o app instalado na Tela de Início (iOS 16.4+).
+// Avisos e alarmes por Web Push. No iPhone só funcionam com o app instalado na Tela de Início (iOS 16.4+).
 import { supabase } from './supabase'
+import { gravarLocal, lerLocal } from './local'
 import { ehIOS, instalado } from './plataforma'
 
 export type EstadoAvisos =
@@ -22,8 +23,9 @@ export async function estadoAvisos(): Promise<EstadoAvisos> {
   const sub = await inscricaoAtual()
   if (!sub) return 'desligado'
   // O aparelho pode estar gravado para outra pessoa que usou o app nele.
-  const { count } = await supabase.from('push_inscricao').select('id', { count: 'exact', head: true }).eq('endpoint', sub.endpoint)
-  return count ? 'ligado' : 'desligado'
+  const { count, error } = await supabase.from('push_inscricao').select('id', { count: 'exact', head: true }).eq('endpoint', sub.endpoint)
+  // Sem internet não dá para conferir: a inscrição existe, então não assusta com "desligado".
+  return count || error ? 'ligado' : 'desligado'
 }
 
 function base64UrlParaBytes(s: string): Uint8Array<ArrayBuffer> {
@@ -43,10 +45,28 @@ function nomeAparelho(): string {
   return 'Navegador'
 }
 
+/** Marca neste aparelho que a pessoa quer avisos, para religar sozinho se o iPhone perder a inscrição. */
+const QUER = 'hf.avisos.quer'
+
 /** Pede permissão (precisa vir de um toque) e grava o aparelho para o usuário logado. */
 export async function ligarAvisos(): Promise<void> {
   const permissao = await Notification.requestPermission()
   if (permissao !== 'granted') throw new Error('Sem permissão para avisos. Libere em Ajustes › Notificações › Homefitness.')
+  await inscrever()
+  gravarLocal(QUER, true)
+}
+
+/**
+ * O iPhone às vezes descarta a inscrição (atualização do sistema, dias sem abrir o app), e o servidor apaga a que
+ * parou de responder. Ao abrir, se a pessoa tinha ligado os avisos, inscreve de novo sem perguntar.
+ */
+export async function renovarInscricao(): Promise<void> {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return
+  if (Notification.permission !== 'granted' || !lerLocal<boolean>(QUER)) return
+  if ((await estadoAvisos()) === 'desligado') await inscrever()
+}
+
+async function inscrever(): Promise<void> {
   const { data, error } = await supabase.functions.invoke('avisos', { body: { acao: 'chave' } })
   if (error) throw error
   const reg = await navigator.serviceWorker.ready
@@ -65,6 +85,7 @@ export async function ligarAvisos(): Promise<void> {
 }
 
 export async function desligarAvisos(): Promise<void> {
+  gravarLocal(QUER, null)
   const sub = await inscricaoAtual()
   if (!sub) return
   await supabase.from('push_inscricao').delete().eq('endpoint', sub.endpoint)
